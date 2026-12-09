@@ -1,6 +1,6 @@
 """Model layer: talks to the TelcoNova gateway (never to an LLM directly)."""
-import requests
 
+import requests
 from config.settings import CHAT_ENDPOINT, REQUEST_TIMEOUT_SECONDS
 
 

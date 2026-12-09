@@ -1,6 +1,6 @@
 """View: renders Streamlit widgets only; no business logic."""
-import streamlit as st
 
+import streamlit as st
 from config.settings import APP_TITLE, GRAFANA_URL
 from controllers.chat_controller import ChatController
 
