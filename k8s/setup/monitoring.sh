@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Installs Prometheus + Grafana (kube-prometheus-stack) into the monitoring
+# namespace. Grafana is exposed on NodePort 30300, Prometheus on 30090.
+set -euo pipefail
+
+NAMESPACE="${MONITORING_NAMESPACE:-monitoring}"
+VERSION="${PROM_STACK_VERSION:-}"   # empty = latest chart
+GRAFANA_USER="${GRAFANA_ADMIN_USER:-admin}"
+GRAFANA_PASSWORD="${GRAFANA_ADMIN_PASSWORD:-admin}"
+
+for bin in kubectl helm; do
+  command -v "$bin" >/dev/null 2>&1 || { echo "!! $bin is not installed" >&2; exit 1; }
+done
+
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null 2>&1 || true
+helm repo update prometheus-community
+
+echo ">> installing kube-prometheus-stack into $NAMESPACE"
+# *SelectorNilUsesHelmValues=false: pick up every ServiceMonitor/PodMonitor,
+# not only ones labelled for this release (e.g. dcgm-exporter's).
+helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+  --namespace "$NAMESPACE" --create-namespace \
+  ${VERSION:+--version "$VERSION"} \
+  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
+  --set prometheus.prometheusSpec.podMonitorSelectorNilUsesHelmValues=false \
+  --set prometheus.service.type=NodePort \
+  --set prometheus.service.nodePort=30090 \
+  --set alertmanager.enabled=false \
+  --set grafana.adminUser="$GRAFANA_USER" \
+  --set grafana.adminPassword="$GRAFANA_PASSWORD" \
+  --set grafana.service.type=NodePort \
+  --set grafana.service.nodePort=30300 \
+  --set grafana.persistence.enabled=true \
+  --wait --timeout 10m
+
+kubectl get pods,svc -n "$NAMESPACE"
