@@ -1,1 +1,5 @@
 TelcoNova_LLMOps_Take-home_Assessment.docx
+__pycache__
+.venv
+vllm/models/
+vllm/.venv-quant/
