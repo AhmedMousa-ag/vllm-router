@@ -1,0 +1,102 @@
+// CI/CD for the Streamlit UI (ui/). Jenkins job Script Path: ui/Jenkinsfile
+// Runs from the repo root, so paths below are relative to it.
+// Builds ui/Dockerfile once, runs the checks inside that image, then loads it into minikube and rolls it out to the ui-telconova namespace.
+// Needs Docker access on the agent.
+// Build/deploy need minikube and kubectl on PATH, with access to the minikube profile.
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 20, unit: 'MINUTES')
+    }
+
+    environment {
+        IMAGE_NAME = 'telconova-ui'
+        NAMESPACE  = 'ui-telconova'
+        DEPLOYMENT = 'telconova-ui'
+        CONTAINER  = 'ui'
+    }
+
+    stages {
+        stage('Detect UI changes') {
+            steps {
+                script {
+                    // Run everything on the first build or a manual trigger; otherwise only when ui/ or k8s/ui/ changed.
+                    def manual = currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause')
+                    def changed = currentBuild.changeSets.collectMany { cs ->
+                        cs.items.collectMany { it.affectedPaths as List }
+                    }
+                    env.UI_CHANGED = (manual || currentBuild.changeSets.isEmpty() ||
+                        changed.any { it.startsWith('ui/') || it.startsWith('k8s/ui/') }).toString()
+                    env.IMAGE_TAG = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+                    echo "UI changed: ${env.UI_CHANGED}, image tag: ${env.IMAGE_TAG}"
+                }
+            }
+        }
+
+        stage('Build image') {
+            when { environment name: 'UI_CHANGED', value: 'true' }
+            steps {
+                // Same ui/Dockerfile that docker compose and minikube use.
+                sh 'docker build -t ${IMAGE_NAME}:${IMAGE_TAG} -t ${IMAGE_NAME}:latest ui'
+            }
+        }
+
+        stage('Lint & compile') {
+            when { environment name: 'UI_CHANGED', value: 'true' }
+            steps {
+                // Checks run inside the image that will be shipped, so they see the exact deps (ruff included) and files.
+                sh '''
+                    docker run --rm --entrypoint sh ${IMAGE_NAME}:${IMAGE_TAG} -c '
+                        ruff check . &&
+                        python -m compileall -q .
+                    '
+                '''
+            }
+        }
+
+        stage('Load into minikube') {
+            when { environment name: 'UI_CHANGED', value: 'true' }
+            steps {
+                sh 'minikube image load ${IMAGE_NAME}:${IMAGE_TAG} && minikube image load ${IMAGE_NAME}:latest'
+            }
+        }
+
+        stage('Deploy') {
+            when { environment name: 'UI_CHANGED', value: 'true' }
+            steps {
+                sh '''
+                    kubectl apply -f k8s/ui/namespace.yml
+                    kubectl apply -f k8s/ui/
+                    # A unique tag forces a new rollout (":latest" + imagePullPolicy: Never would not restart pods).
+                    kubectl -n ${NAMESPACE} set image deployment/${DEPLOYMENT} ${CONTAINER}=${IMAGE_NAME}:${IMAGE_TAG}
+                    kubectl -n ${NAMESPACE} rollout status deployment/${DEPLOYMENT} --timeout=180s
+                '''
+            }
+        }
+
+        stage('Smoke test') {
+            when { environment name: 'UI_CHANGED', value: 'true' }
+            steps {
+                sh '''
+                    URL="http://$(minikube ip):30501/_stcore/health"
+                    for i in $(seq 1 15); do
+                        curl -fsS "$URL" && exit 0
+                        sleep 4
+                    done
+                    echo "UI health check failed: $URL" >&2
+                    exit 1
+                '''
+            }
+        }
+    }
+
+    post {
+        failure {
+            sh 'kubectl -n ${NAMESPACE} rollout undo deployment/${DEPLOYMENT} || true'
+        }
+    }
+}
