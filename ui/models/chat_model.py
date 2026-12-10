@@ -1,7 +1,6 @@
-"""Model layer: talks to the TelcoNova gateway (never to an LLM directly)."""
+"""Model layer: runs the LangGraph agent, which reaches the LLM only via the gateway."""
 
-import requests
-from config.settings import CHAT_ENDPOINT, REQUEST_TIMEOUT_SECONDS
+from agents import graph
 
 
 class GatewayError(Exception):
@@ -11,12 +10,6 @@ class GatewayError(Exception):
 class ChatModel:
     def send(self, customer_id: str, message: str) -> str:
         try:
-            r = requests.post(
-                CHAT_ENDPOINT,
-                json={"customer_id": customer_id, "message": message},
-                timeout=REQUEST_TIMEOUT_SECONDS,
-            )
-            r.raise_for_status()
-            return r.json()["reply"]
-        except (requests.RequestException, KeyError, ValueError) as e:
+            return graph.run(customer_id, message)
+        except Exception as e:  # openai/httpx errors from the gateway
             raise GatewayError(str(e)) from e
