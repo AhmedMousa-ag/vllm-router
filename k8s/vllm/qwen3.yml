@@ -1,0 +1,81 @@
+# vLLM serving Qwen/Qwen3-1.7B (OpenAI API, model name "qwen3-1.7b") on :8001.
+# Mirrors vllm/start-qwen3.sh: FP8 weights, GPU_MEM_UTIL 0.45 so both models share
+# one GPU via the GPU operator's time slicing (memory is NOT sliced).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-qwen3
+  namespace: vllm-telconova
+  labels: { app: vllm-qwen3, component: vllm }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # never run two copies on the GPU at once
+  selector:
+    matchLabels: { app: vllm-qwen3 }
+  template:
+    metadata:
+      labels: { app: vllm-qwen3, component: vllm }
+    spec:
+      runtimeClassName: nvidia
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - Qwen/Qwen3-1.7B
+            - --host=0.0.0.0
+            - --port=8001
+            - --served-model-name=qwen3-1.7b
+            - --quantization=fp8
+            - --dtype=float16
+            - --gpu-memory-utilization=0.45
+            - --max-model-len=4096
+            - --max-num-seqs=8
+            - --enforce-eager
+          env:
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef: { name: vllm-secrets, key: api-key }
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef: { name: vllm-secrets, key: hf-token, optional: true }
+            - name: HF_HOME
+              value: /root/.cache/huggingface
+          ports:
+            - { name: http, containerPort: 8001 }
+          resources:
+            limits:
+              nvidia.com/gpu: 1   # a time-sliced replica, not a whole GPU
+          startupProbe:          # first start downloads the model
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 30
+            failureThreshold: 3
+          volumeMounts:
+            - { name: hf-cache, mountPath: /root/.cache/huggingface }
+            - { name: dshm, mountPath: /dev/shm }
+      volumes:
+        - name: hf-cache
+          persistentVolumeClaim: { claimName: vllm-hf-cache }
+        - name: dshm
+          emptyDir: { medium: Memory, sizeLimit: 2Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-qwen3
+  namespace: vllm-telconova
+  labels: { app: vllm-qwen3, component: vllm }
+spec:
+  type: ClusterIP
+  selector: { app: vllm-qwen3 }
+  ports:
+    - { name: http, port: 8001, targetPort: http }

@@ -1,0 +1,12 @@
+# Shared Hugging Face cache so models download once and survive pod restarts.
+# minikube's single-node hostpath provisioner allows both pods to mount it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vllm-hf-cache
+  namespace: vllm-telconova
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
