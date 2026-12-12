@@ -2,7 +2,7 @@
 # Installs kubectl, minikube and helm (latest stable) into $BIN_DIR if missing.
 set -euo pipefail
 
-BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
+BIN_DIR="$HOME/.local/bin"
 mkdir -p "$BIN_DIR"
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) export PATH="$BIN_DIR:$PATH";; esac
 

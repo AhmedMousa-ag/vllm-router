@@ -3,10 +3,10 @@
 # namespace. Grafana is exposed on NodePort 30300, Prometheus on 30090.
 set -euo pipefail
 
-NAMESPACE="${MONITORING_NAMESPACE:-monitoring}"
-VERSION="${PROM_STACK_VERSION:-}"   # empty = latest chart
-GRAFANA_USER="${GRAFANA_ADMIN_USER:-admin}"
-GRAFANA_PASSWORD="${GRAFANA_ADMIN_PASSWORD:-admin}"
+NAMESPACE="monitoring"
+VERSION=""   # empty = latest chart
+GRAFANA_USER="admin"
+GRAFANA_PASSWORD="admin"
 
 for bin in kubectl helm; do
   command -v "$bin" >/dev/null 2>&1 || { echo "!! $bin is not installed" >&2; exit 1; }
@@ -15,7 +15,7 @@ done
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null 2>&1 || true
 helm repo update prometheus-community
 
-echo ">> installing kube-prometheus-stack into $NAMESPACE"
+echo ">> installing kube-prometheus-stack into $NAMESPACE (waits up to 30m for images to pull; no output until done)"
 # *SelectorNilUsesHelmValues=false: pick up every ServiceMonitor/PodMonitor,
 # not only ones labelled for this release (e.g. dcgm-exporter's).
 helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
@@ -31,6 +31,14 @@ helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheu
   --set grafana.service.type=NodePort \
   --set grafana.service.nodePort=30300 \
   --set grafana.persistence.enabled=true \
-  --wait --timeout 10m
+  --wait=legacy --timeout 30m
+# --wait=legacy: the grafana image is ~1.4GB and can take longer than the
+# Deployment's 10m progress deadline to pull; Helm 4's default waiter aborts on
+# that "Failed" condition even though the pod recovers once the pull finishes.
+
+# ServiceMonitors (vLLM, ...) need the CRDs the chart just installed.
+SM_DIR="$(dirname "$(readlink -f "$0")")/../monitoring/servicemonitors"
+echo ">> applying ServiceMonitors from $SM_DIR"
+kubectl apply -f "$SM_DIR" --recursive
 
 kubectl get pods,svc -n "$NAMESPACE"

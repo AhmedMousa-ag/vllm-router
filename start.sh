@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
 # Installs kubectl/minikube/helm if missing, starts minikube + applies k8s
 # manifests, installs the NVIDIA GPU operator, Prometheus + Grafana and the
-# DCGM exporter, then brings up docker compose (UI, Jenkins).
+# DCGM exporter, then brings up docker compose (Jenkins).
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
 SETUP_DIR="$PWD/k8s/setup"
-export BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
+BIN_DIR="$HOME/.local/bin"
 export PATH="$BIN_DIR:$PATH"
 
 "$SETUP_DIR/install-tools.sh"
-K8S_DIR="$PWD/k8s" UI_DIR="$PWD/ui" "$SETUP_DIR/init-minikube.sh"
+"$SETUP_DIR/init-minikube.sh"
 "$SETUP_DIR/gpu-operator.sh"
 "$SETUP_DIR/monitoring.sh"
-DCGM_SERVICE_MONITOR=true "$SETUP_DIR/dcgm-exporter.sh"
+"$SETUP_DIR/dcgm-exporter.sh"
 
-docker compose up -d --build "$@"
+docker compose up -d
 
 IP="$(minikube ip)"
 echo ">> Grafana:    http://$IP:30300 (admin/admin)"
 echo ">> Prometheus: http://$IP:30090"
+echo ">> DCGM:       http://$IP:30400/metrics"
+echo ">> Gateway:    http://$IP:30440/v1 (LiteLLM)"
+echo ">> UI:         http://$IP:30501"

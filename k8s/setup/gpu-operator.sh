@@ -5,8 +5,8 @@
 # DCGM monitoring is installed separately by dcgm-exporter.sh.
 set -euo pipefail
 
-NAMESPACE="${GPU_OPERATOR_NAMESPACE:-gpu-operator}"
-VERSION="${GPU_OPERATOR_VERSION:-}"   # empty = latest chart
+NAMESPACE="gpu-operator"
+VERSION=""   # empty = latest chart
 
 for bin in kubectl helm minikube; do
   command -v "$bin" >/dev/null 2>&1 || { echo "!! $bin is not installed" >&2; exit 1; }
@@ -18,7 +18,7 @@ minikube addons disable nvidia-device-plugin >/dev/null 2>&1 || true
 helm repo add nvidia https://helm.ngc.nvidia.com/nvidia >/dev/null 2>&1 || true
 helm repo update nvidia
 
-GPU_REPLICAS="${GPU_TIME_SLICE_REPLICAS:-4}"
+GPU_REPLICAS="4"
 
 # Time slicing: each physical GPU is advertised as $GPU_REPLICAS nvidia.com/gpu,
 # so the qwen3 and smollm2 vLLM pods can share one GPU (compute only, not memory).
@@ -49,8 +49,13 @@ helm upgrade --install gpu-operator nvidia/gpu-operator \
   --set dcgmExporter.enabled=false \
   --set devicePlugin.config.name=time-slicing-config \
   --set devicePlugin.config.default=any \
-  --wait --timeout 10m
+  --wait=legacy --timeout 10m
+
+# Helm 4's default (kstatus) waiter can't read ClusterPolicy's status and
+# times out even when it's healthy, so wait on its own state field instead.
+echo ">> waiting for ClusterPolicy to be ready"
+kubectl wait clusterpolicy/cluster-policy --for=jsonpath='{.status.state}'=ready --timeout=10m
 
 kubectl get pods -n "$NAMESPACE"
-echo ">> allocatable GPUs:"
+echo ">> allocatable nvidia.com/gpu (each physical GPU time-sliced into $GPU_REPLICAS):"
 kubectl get nodes -o custom-columns='NODE:.metadata.name,GPU:.status.allocatable.nvidia\.com/gpu'

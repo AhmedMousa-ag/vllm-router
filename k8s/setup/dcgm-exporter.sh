@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Installs NVIDIA DCGM Exporter into the monitoring namespace so Prometheus
-# can scrape GPU metrics (port 9400, /metrics). Run after gpu-operator.sh.
+# can scrape GPU metrics (port 9400, /metrics; NodePort 30400 via k8s/monitoring). Run after gpu-operator.sh.
 set -euo pipefail
 
-NAMESPACE="${MONITORING_NAMESPACE:-monitoring}"
-VERSION="${DCGM_EXPORTER_VERSION:-}"   # empty = latest chart
-SERVICE_MONITOR="${DCGM_SERVICE_MONITOR:-false}"  # true once prometheus-operator CRDs exist
+NAMESPACE="monitoring"
+VERSION=""   # empty = latest chart
+SERVICE_MONITOR="true"  # true once prometheus-operator CRDs exist
 
 for bin in kubectl helm; do
   command -v "$bin" >/dev/null 2>&1 || { echo "!! $bin is not installed" >&2; exit 1; }
