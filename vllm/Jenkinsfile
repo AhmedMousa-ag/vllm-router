@@ -1,0 +1,156 @@
+// CI/CD for the vLLM servers (vllm/, k8s/vllm/). Jenkins job Script Path: vllm/Jenkinsfile
+// Runs from the repo root, so paths below are relative to it.
+// The pods run the stock vllm/vllm-openai image, so there is no image to build: this checks the scripts,
+// Dockerfiles and chat template, then rolls out qwen3 and smollm2 one after the other.
+// Quantization is not part of CI: run vllm/quantize.sh and k8s/setup/init-minikube.sh first.
+// Needs docker (with buildx), kubectl and minikube on the agent. Deploying interrupts both models
+// for a few minutes: they share one GPU, so the old pods must stop before new ones load.
+def ci
+
+// Asks the model for a short answer from inside its pod (the services are ClusterIP only).
+def smokeTest(String deployment, String port, String model) {
+    sh """
+        kubectl -n ${env.NAMESPACE} exec -i deploy/${deployment} -c vllm -- python3 - <<'PY'
+import json, os, urllib.request
+body = {"model": "${model}", "max_tokens": 8, "messages": [{"role": "user", "content": "Say hello"}]}
+req = urllib.request.Request(
+    "http://localhost:${port}/v1/chat/completions",
+    json.dumps(body).encode(),
+    {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ.get("VLLM_API_KEY", "")},
+)
+reply = json.load(urllib.request.urlopen(req, timeout=60))
+assert reply["usage"]["completion_tokens"] > 0, reply
+print("${model} answered:", reply["choices"][0]["message"]["content"])
+PY
+    """
+}
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 60, unit: 'MINUTES')
+    }
+
+    environment {
+        NAMESPACE = 'vllm-telconova'
+    }
+
+    stages {
+        stage('Detect vLLM changes') {
+            steps {
+                script {
+                    ci = load 'jenkins/common.groovy'
+                    env.VLLM_CHANGED = ci.changed(['vllm/', 'k8s/vllm/']).toString()
+                    // Only these reach the pods; the rest of vllm/ is for local Docker and quantization.
+                    env.DEPLOY_CHANGED = ci.changed(['k8s/vllm/', 'vllm/smollm2-chat-template.jinja']).toString()
+                }
+            }
+        }
+
+        stage('Check') {
+            when { environment name: 'VLLM_CHANGED', value: 'true' }
+            steps {
+                script { ci.ruff('vllm/quantize.py') }
+                sh '''
+                    set -eu
+                    for f in vllm/*.sh; do bash -n "$f"; done
+
+                    # Lints the Dockerfiles without pulling the multi-GB base image.
+                    tag=$(sed -n 's/^VLLM_TAG="\\([^"]*\\)".*/\\1/p' vllm/start-qwen3.sh)
+                    docker build --check vllm
+                    for f in vllm/Dockerfile.*; do
+                        docker build --check --build-arg VLLM_TAG="$tag" -f "$f" vllm
+                    done
+
+                    # Renders the chat template with and without tools; the ConfigMap has no rollback.
+                    docker run --rm -i -v "$PWD/vllm/smollm2-chat-template.jinja:/t.jinja:ro" python:3.12-slim \\
+                        sh -c 'pip install -q --root-user-action=ignore jinja2 && python -' <<'PY'
+from jinja2.sandbox import ImmutableSandboxedEnvironment
+t = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True).from_string(open("/t.jinja").read())
+call = {"function": {"name": "get_bill", "arguments": {"month": "May"}}}
+messages = [
+    {"role": "user", "content": "My bill?"},
+    {"role": "assistant", "content": None, "tool_calls": [call]},
+    {"role": "tool", "content": "42 EUR"},
+]
+assert "My bill?" in t.render(messages=messages[:1], add_generation_prompt=True)
+out = t.render(messages=messages, tools=[{"type": "function", "function": {"name": "get_bill"}}], add_generation_prompt=True)
+assert "<tools>" in out and "<tool_call>" in out and "42 EUR" in out, out
+PY
+                '''
+            }
+        }
+
+        stage('Deploy') {
+            when { environment name: 'DEPLOY_CHANGED', value: 'true' }
+            stages {
+                stage('Check cluster') {
+                    steps {
+                        sh '''
+                            set -eu
+                            kubectl apply --dry-run=client -f k8s/vllm/
+                            for m in qwen3 smollm2; do
+                                minikube ssh -- test -f /mnt/vllm-models/$m-nvfp4/config.json || {
+                                    echo "No $m checkpoint on the node: run vllm/quantize.sh, then k8s/setup/init-minikube.sh" >&2
+                                    exit 1
+                                }
+                            done
+                        '''
+                    }
+                }
+
+                stage('qwen3') {
+                    steps {
+                        script {
+                            // qwen3's load spike runs out of GPU memory while smollm2 is loaded, so stop smollm2 first.
+                            // Failed pods are skipped: they hold no GPU memory and are never cleaned up by scaling.
+                            sh '''
+                                set -eu
+                                if [ -n "$(kubectl -n ${NAMESPACE} get deployment vllm-smollm2 --ignore-not-found -o name)" ]; then
+                                    kubectl -n ${NAMESPACE} scale deployment/vllm-smollm2 --replicas=0
+                                    kubectl -n ${NAMESPACE} wait pod -l app=vllm-smollm2 \\
+                                        --field-selector=status.phase!=Failed --for=delete --timeout=120s
+                                fi
+                            '''
+                            ci.withRollback(env.NAMESPACE, 'vllm-qwen3') {
+                                ci.applyManifests('k8s/vllm/namespace.yml k8s/vllm/networkpolicy.yml k8s/vllm/secret.yml ' +
+                                    'k8s/vllm/storage.yml k8s/vllm/qwen3.yml')
+                                ci.waitForRollout(env.NAMESPACE, 'vllm-qwen3', '15m')
+                                smokeTest('vllm-qwen3', '8001', 'qwen3-1.7b')
+                            }
+                        }
+                    }
+                    post {
+                        // Bring the old smollm2 back; it waits for qwen3 by itself.
+                        unsuccessful {
+                            sh 'kubectl -n ${NAMESPACE} scale deployment/vllm-smollm2 --replicas=1 || true'
+                        }
+                    }
+                }
+
+                stage('smollm2') {
+                    steps {
+                        script {
+                            ci.withRollback(env.NAMESPACE, 'vllm-smollm2') {
+                                sh '''
+                                    set -eu
+                                    kubectl -n ${NAMESPACE} create configmap smollm2-chat-template \\
+                                        --from-file=vllm/smollm2-chat-template.jinja --dry-run=client -o yaml > chat-template.tmp
+                                    kubectl apply -f - < chat-template.tmp
+                                    rm chat-template.tmp
+                                '''
+                                ci.applyManifests('k8s/vllm/smollm2.yml')
+                                ci.waitForRollout(env.NAMESPACE, 'vllm-smollm2', '15m')
+                                smokeTest('vllm-smollm2', '8002', 'smollm2-1.7b')
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

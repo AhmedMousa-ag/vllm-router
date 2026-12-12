@@ -1,0 +1,66 @@
+// CD for the monitoring config (k8s/monitoring/). Jenkins job Script Path: k8s/monitoring/Jenkinsfile
+// Runs from the repo root, so paths below are relative to it.
+// Applies the Grafana dashboard, ServiceMonitors, DCGM service and network policy. The Helm charts themselves
+// (Prometheus, Grafana, DCGM exporter) are installed by k8s/setup/monitoring.sh and dcgm-exporter.sh.
+// Needs docker, kubectl and minikube on the agent.
+def ci
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 10, unit: 'MINUTES')
+    }
+
+    stages {
+        stage('Detect monitoring changes') {
+            steps {
+                script {
+                    ci = load 'jenkins/common.groovy'
+                    env.MONITORING_CHANGED = ci.changed(['k8s/monitoring/']).toString()
+                }
+            }
+        }
+
+        stage('Validate') {
+            when { environment name: 'MONITORING_CHANGED', value: 'true' }
+            steps {
+                sh '''
+                    set -eu
+                    kubectl apply --dry-run=client -R -f k8s/monitoring/
+                    # Grafana silently skips a dashboard whose JSON is broken.
+                    kubectl create --dry-run=client -f k8s/monitoring/grafana-dashboard.yml -o json > dashboard.tmp
+                    docker run --rm -i python:3.12-slim python -c '
+import json, sys
+for name, text in json.load(sys.stdin)["data"].items():
+    print(name, "panels:", len(json.loads(text)["panels"]))
+' < dashboard.tmp
+                    rm dashboard.tmp
+                '''
+            }
+        }
+
+        stage('Deploy') {
+            when { environment name: 'MONITORING_CHANGED', value: 'true' }
+            steps {
+                script {
+                    ci.applyManifests('k8s/monitoring/namespace.yml k8s/monitoring/*.yml k8s/monitoring/servicemonitors/*.yml')
+                }
+            }
+        }
+
+        stage('Smoke test') {
+            when { environment name: 'MONITORING_CHANGED', value: 'true' }
+            steps {
+                script {
+                    ci.waitForHttp('http://$(minikube ip):30090/-/ready')
+                    ci.waitForHttp('http://$(minikube ip):30300/api/health')
+                    ci.waitForHttp('http://$(minikube ip):30400/metrics')
+                }
+            }
+        }
+    }
+}

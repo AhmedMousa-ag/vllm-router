@@ -1,0 +1,84 @@
+// CI/CD for the LiteLLM gateway (router/). Jenkins job Script Path: router/Jenkinsfile
+// Runs from the repo root, so paths below are relative to it.
+// Builds router/Dockerfile, runs the routing tests against that image with mock vLLMs (no GPU),
+// then loads it into minikube and rolls it out to the router-telconova namespace.
+// Needs docker (with compose), kubectl and minikube on the agent. The tests bind-mount the
+// workspace, so the Docker daemon must see it at the same path as the agent.
+def ci
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        timeout(time: 30, unit: 'MINUTES')
+    }
+
+    environment {
+        IMAGE_NAME = 'telconova-router'
+        NAMESPACE  = 'router-telconova'
+        DEPLOYMENT = 'litellm-gateway'
+        COMPOSE    = 'docker compose -p telconova-router-ci -f router/tests/compose.yml'
+    }
+
+    stages {
+        stage('Detect router changes') {
+            steps {
+                script {
+                    ci = load 'jenkins/common.groovy'
+                    env.ROUTER_CHANGED = ci.changed(['router/', 'k8s/router/']).toString()
+                    env.IMAGE_TAG = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+                }
+            }
+        }
+
+        stage('Build, test, deploy') {
+            when { environment name: 'ROUTER_CHANGED', value: 'true' }
+            stages {
+                stage('Lint') {
+                    steps {
+                        script { ci.ruff('router') }
+                    }
+                }
+
+                stage('Build image') {
+                    steps {
+                        sh 'docker build -t ${IMAGE_NAME}:${IMAGE_TAG} router'
+                    }
+                }
+
+                stage('Routing tests') {
+                    steps {
+                        // Compose builds the same context, so the gateway under test comes from the cached layers above.
+                        sh '${COMPOSE} up --build --abort-on-container-exit --exit-code-from tests'
+                    }
+                    post {
+                        always { sh '${COMPOSE} down -v --remove-orphans || true' }
+                    }
+                }
+
+                stage('Load into minikube') {
+                    steps {
+                        sh 'minikube image load ${IMAGE_NAME}:${IMAGE_TAG}'
+                    }
+                }
+
+                stage('Deploy & smoke test') {
+                    steps {
+                        script {
+                            ci.withRollback(env.NAMESPACE, env.DEPLOYMENT) {
+                                ci.applyManifests('k8s/router/namespace.yml k8s/router/*.yml', env.IMAGE_NAME, env.IMAGE_TAG)
+                                ci.waitForRollout(env.NAMESPACE, env.DEPLOYMENT, '240s')
+                                ci.waitForHttp('http://$(minikube ip):30440/health/readiness')
+                            }
+                        }
+                        // k8s/router/gateway.yml names :latest, so keep it on the last good build.
+                        sh 'minikube image tag ${IMAGE_NAME}:${IMAGE_TAG} ${IMAGE_NAME}:latest'
+                    }
+                }
+            }
+        }
+    }
+}
