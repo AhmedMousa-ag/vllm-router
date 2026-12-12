@@ -3,6 +3,7 @@
 //! Only decisions live here. Everything that touches LiteLLM (hook, auth, metrics)
 //! or the network stays in the Python package `telconova`, which calls this module.
 
+mod countries;
 mod judge;
 mod policy;
 mod redact;

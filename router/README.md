@@ -7,6 +7,7 @@ and loaded into LiteLLM's Python process as a normal module (PyO3):
 |---|---|
 | `config.yaml` | Two tiers, one vLLM each: `trusted` = Qwen3-1.7B, `external` = SmolLM2-1.7B. No fallbacks. |
 | `core/` (Rust, module `telconova_core`) | All the rules: redaction, salary words, the judge's question and scoring, alias + signals -> tier and reason. |
+| `core/src/countries/` | One folder per Arab country: `mod.rs` has what differs there, `cases.json` the sample messages to test. |
 | `telconova/guardrails.py` | Runs the guardrails in order and makes the HTTP call to the judge (decision model). |
 | `telconova/routing.py` | LiteLLM hook: runs the guardrails, then the policy; masks responses; logs every decision, maps a trusted outage to 503. |
 | `telconova/auth.py` | One API key per client (`GATEWAY_CLIENT_KEYS`), no database. |
@@ -29,6 +30,15 @@ They run inside the routing hook, before any routing decision, in this order:
 
 A refusal is a normal 200 answer with a polite message and `finish_reason: content_filter`.
 
+**Countries.** Each of the 22 Arab countries has a folder in `core/src/countries/`:
+
+- `mod.rs`: IBAN length, local phone formats of 7 or 8 digits (`5512 3456` in Qatar), and salary words used only there (مرتب in Egypt).
+- `cases.json`: an IBAN, phones, salary words, paraphrases and harmless messages. The tests and the judge evaluation read it.
+
+Rules that hold everywhere (cards, phones of 9 or more digits, راتب, salaire) are not repeated there. A word with a second,
+harmless meaning is left to the judge, for example معاش (also pension) or شهرية (also monthly). To add a country, create its
+folder and add its name to the list in `countries/mod.rs`.
+
 **The judge** is the trusted vLLM we already run (Qwen3-1.7B), through its decisions API `/v1/systemone`. It returns
 probabilities, not text, so there is nothing to parse. It is never SmolLM2: that is the external tier, and the judge reads
 customer messages. A small model favours some answer positions, so the gateway asks with three option orders in one
@@ -39,7 +49,9 @@ Settings (optional): `GUARDRAIL_JUDGE_THRESHOLD` (0.5), `GUARDRAIL_JUDGE_TIMEOUT
 Known limits:
 - A paraphrased salary request does reach the trusted model, as the judge's input. Only requests with a salary word are refused with no model call at all.
 - The rule also refuses harmless uses of those words ("can I pay when my salary arrives?").
-- Numbers written as words, split over several messages, or shorter than 8 digits are not masked. Other runs of 9 or more digits are masked, even if they are not phone numbers.
+- Numbers written as words, split over several messages, or shorter than 8 digits are not masked (except `321 23 45`, the format of Comoros). 8-digit numbers are masked when written together, or grouped as in one of the countries. Other runs of 9 or more digits are masked, even if they are not phone numbers.
+- Two ordinary numbers can look like a short phone (`5000 6000`) and are then masked.
+- The judge misses some dialect paraphrases, and Somali ones. `tests/judge_eval.py` lists them.
 - Streaming clients get the whole answer at once.
 - Only `/v1/chat/completions` and `/v1/completions` are served; other endpoints are refused because their content is not screened.
 

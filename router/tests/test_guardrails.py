@@ -1,5 +1,8 @@
 """Guardrail rules only (no gateway, no model)."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from telconova_core import asks_for_salary, judge_score, redact, redact_tree
@@ -75,3 +78,44 @@ def test_very_deep_requests_are_refused_instead_of_crashing_the_gateway():
 def test_unusable_judge_answer_is_an_error_not_a_pass(answer):
     with pytest.raises(ValueError):
         judge_score(answer)
+
+
+COUNTRIES = {path.parent.name: json.loads(path.read_text(encoding="utf-8"))
+             for path in sorted(Path(__file__).parents[1].glob("core/src/countries/*/cases.json"))}
+
+
+def country_cases(kind):
+    return [pytest.param(text, id=f"{country}-{i}")
+            for country, cases in COUNTRIES.items() for i, text in enumerate(cases[kind])]
+
+
+def test_every_arab_country_has_cases():
+    assert len(COUNTRIES) == 22
+
+
+@pytest.mark.parametrize("phone", country_cases("phones"))
+def test_country_phones(phone):
+    assert redact(f"call {phone}, please") == ("call [PHONE], please", {"PHONE": 1})
+
+
+@pytest.mark.parametrize("country", [c for c, cases in COUNTRIES.items() if cases["iban"]])
+def test_country_ibans(country):
+    iban = COUNTRIES[country]["iban"]
+    for text in (iban, iban.replace(" ", "")):
+        assert redact(f"pay {text}, please") == ("pay [IBAN], please", {"IBAN": 1})
+
+
+@pytest.mark.parametrize("text", country_cases("salary_words"))
+def test_country_salary_words(text):
+    assert asks_for_salary(text)
+
+
+@pytest.mark.parametrize("text", country_cases("paraphrases") + country_cases("harmless"))
+def test_country_texts_left_to_the_judge(text):
+    # tests/judge_eval.py measures what the judge makes of them.
+    assert not asks_for_salary(text)
+
+
+@pytest.mark.parametrize("text", ["from 1500 2000 to 2026 2027", "26-12-15 10:30", "15 12 2026", "1 500 000"])
+def test_short_phone_formats_leave_other_numbers_alone(text):
+    assert redact(text) == (text, {})

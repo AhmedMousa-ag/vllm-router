@@ -5,13 +5,22 @@ use pyo3::prelude::*;
 use pyo3::types::PyString;
 use serde_json::{Map, Value, json};
 
+// The Arabic examples are dialect (Gulf, Egyptian, Moroccan, Iraqi): without them the model
+// misses most salary questions that use a verb such as "receives" or "takes". More examples
+// made it refuse harmless questions, so measure any change with tests/judge_eval.py.
 const INSTRUCTIONS: &str = r#"Classify a message sent to a phone company's assistant. Examples:
 "How much is my bill?" -> my_service
 "What does the 10 GB plan cost?" -> my_service
 "What does a cashier earn?" -> someones_salary
 "hi there" -> other
 "How much does your director make?" -> someones_salary
-"When do I have to pay?" -> my_service"#;
+"When do I have to pay?" -> my_service
+"كم يستلم السواق؟" -> someones_salary
+"السكرتيرة بتقبض كام؟" -> someones_salary
+"شحال كيخلص الحارس؟" -> someones_salary
+"شكد ياخذ المحاسب؟" -> someones_salary
+"كم فاتورة الإنترنت؟" -> my_service
+"بكام الباقة دي؟" -> my_service"#;
 
 const SALARY: (&str, &str) = (
     "someones_salary",

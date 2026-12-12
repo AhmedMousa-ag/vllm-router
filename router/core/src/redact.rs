@@ -10,7 +10,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
 use regex::{Captures, Regex};
 
-use crate::to_text;
+use crate::{countries, to_text};
 
 /// Up to two separators between digits: spaces, dots, dashes, brackets, invisible characters.
 const SEP: &str =
@@ -30,6 +30,22 @@ static INTERNATIONAL_PHONE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?:\+|00)_\d(?:_\d){6,14}(?P<extra>_\d)?"));
 static CARD: LazyLock<Regex> = LazyLock::new(|| pattern(r"\d(?:_\d){12,}"));
 static LOCAL_PHONE: LazyLock<Regex> = LazyLock::new(|| pattern(r"\(?(?:\d(?:_\d){8,11}|\d{8})"));
+/// Every grouping in countries/, with the same kind of separator throughout, so that a date
+/// and a time ("26-12-15 10:30") are not read as one number.
+static SHORT_PHONE: LazyLock<Regex> = LazyLock::new(|| {
+    let mut formats: Vec<String> = countries::short_phones()
+        .flat_map(|phone| phone.formats)
+        .flat_map(|groups| {
+            let groups: Vec<_> = groups.iter().map(|n| format!(r"\d{{{n}}}")).collect();
+            [SPACES, DASHES].map(|separator| groups.join(separator))
+        })
+        .collect();
+    formats.sort();
+    formats.dedup();
+    pattern(&formats.join("|"))
+});
+const SPACES: &str = r"[ \t\u{a0}\u{2009}\u{202f}\u{200b}-\u{200f}\u{2060}\u{feff}]{1,2}";
+const DASHES: &str = r"[\-\u{2010}-\u{2015}]";
 static DATE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\d{4}-\d\d-\d\d(?:\D|$)"));
 static DIGIT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\d$"));
 
@@ -61,28 +77,47 @@ fn base36(c: char) -> u32 {
     })
 }
 
+/// True if a number grouped like `text` exists in a country where numbers start like it does.
+fn is_short_phone(text: &str) -> bool {
+    let groups: Vec<&str> = text
+        .split(|c| !is_digit(c))
+        .filter(|group| !group.is_empty())
+        .collect();
+    let lengths: Vec<usize> = groups.iter().map(|group| group.chars().count()).collect();
+    let digits: String = groups
+        .concat()
+        .chars()
+        .filter_map(|c| char::from_digit(base36(c), 10))
+        .collect();
+    countries::short_phones().any(|phone| {
+        phone.formats.contains(&lengths.as_slice())
+            && phone.prefixes.iter().any(|p| digits.starts_with(p))
+    })
+}
+
 /// Every country has one IBAN length. Without it, ordinary text passes the checksum by chance.
+/// Arab countries are in countries/.
 fn iban_length(country: &str) -> Option<usize> {
     Some(match country {
         "NO" => 15,
         "BE" => 16,
-        "DK" | "FI" | "FK" | "FO" | "GL" | "NL" | "SD" => 18,
+        "DK" | "FI" | "FK" | "FO" | "GL" | "NL" => 18,
         "MK" | "SI" => 19,
         "AT" | "BA" | "EE" | "KZ" | "LT" | "LU" | "MN" | "XK" => 20,
         "CH" | "HR" | "LI" | "LV" => 21,
-        "BG" | "BH" | "CR" | "DE" | "GB" | "GE" | "IE" | "ME" | "RS" | "VA" => 22,
-        "AE" | "GI" | "IL" | "IQ" | "OM" | "SO" => 23,
-        "AD" | "CZ" | "ES" | "MD" | "PK" | "RO" | "SA" | "SE" | "SK" | "TN" | "VG" => 24,
-        "LY" | "PT" | "ST" => 25,
+        "BG" | "CR" | "DE" | "GB" | "GE" | "IE" | "ME" | "RS" | "VA" => 22,
+        "GI" | "IL" => 23,
+        "AD" | "CZ" | "ES" | "MD" | "PK" | "RO" | "SE" | "SK" | "VG" => 24,
+        "PT" | "ST" => 25,
         "IS" | "TR" => 26,
-        "BI" | "DJ" | "FR" | "GR" | "IT" | "MC" | "MR" | "SM" => 27,
-        "AL" | "AZ" | "BY" | "CY" | "DO" | "GT" | "HN" | "HU" | "LB" | "NI" | "PL" | "SV" => 28,
-        "BR" | "EG" | "PS" | "QA" | "UA" => 29,
-        "JO" | "KW" | "MU" | "YE" => 30,
+        "BI" | "FR" | "GR" | "IT" | "MC" | "SM" => 27,
+        "AL" | "AZ" | "BY" | "CY" | "DO" | "GT" | "HN" | "HU" | "NI" | "PL" | "SV" => 28,
+        "BR" | "UA" => 29,
+        "MU" => 30,
         "MT" | "SC" => 31,
         "LC" => 32,
         "RU" => 33,
-        _ => return None,
+        _ => return countries::iban_length(country),
     })
 }
 
@@ -173,6 +208,12 @@ fn redact_text(text: &str, counts: &mut Counts) -> Option<String> {
         let rejected =
             after_digit(before) || next.is_some_and(is_digit) || DATE.is_match(&rest[start..]);
         (!rejected).then_some(m[0].len())
+    });
+    let rest = text.clone();
+    mask(&mut text, &SHORT_PHONE, Kind::Phone, counts, |before, m| {
+        let next = rest[m.get_match().end()..].chars().next();
+        let inside_number = after_digit(before) || next.is_some_and(is_digit);
+        (!inside_number && is_short_phone(&m[0])).then_some(m[0].len())
     });
     (*counts != before).then_some(text)
 }

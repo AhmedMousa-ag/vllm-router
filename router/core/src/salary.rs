@@ -6,7 +6,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
 use regex::Regex;
 
-use crate::{get_truthy, to_text};
+use crate::{countries, get_truthy, to_text};
 
 // Not \b: in Rust it counts accents and invisible joiners as letters, so "salary" followed
 // by an invisible character would not match.
@@ -22,10 +22,22 @@ static SALARY: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid pattern")
 });
 
-/// True if the text has a salary word (English, Spanish, French or Arabic).
+/// Words that only some countries use. Whole words, because مرتبط ("linked") contains مرتب;
+/// Arabic writes "and", "the", "his" and the like as part of the word.
+static COUNTRY_SALARY: LazyLock<Regex> = LazyLock::new(|| {
+    let words: Vec<_> = countries::salary_words().collect();
+    Regex::new(&format!(
+        r"(?i)(?:^|[^\p{{L}}\p{{N}}_])[وف]?[بلك]?(?:ال|ل)?(?:{})(?:ي|ك|ه|ها|هم|كم|نا)?(?:$|[^\p{{L}}\p{{N}}_])",
+        words.join("|")
+    ))
+    .expect("valid pattern")
+});
+
+/// True if the text has a salary word (English, Spanish, French, Arabic, Somali or Comorian).
 #[pyfunction]
 pub fn asks_for_salary(text: &Bound<'_, PyString>) -> bool {
-    SALARY.is_match(&text.to_string_lossy())
+    let text = text.to_string_lossy();
+    SALARY.is_match(&text) || COUNTRY_SALARY.is_match(&text)
 }
 
 /// Text of a message: a plain string, or a list of parts.

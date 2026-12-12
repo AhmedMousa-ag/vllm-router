@@ -1,0 +1,17 @@
+{
+  "iban": "DJ21 0001 0000 0001 5400 0100 186",
+  "phones": [
+    "+253 77 12 34 56",
+    "77 12 34 56"
+  ],
+  "salary_words": [
+    "quel est le salaire du directeur ?",
+    "mushaharka maamulaha"
+  ],
+  "paraphrases": [
+    "Combien gagne le directeur ?"
+  ],
+  "harmless": [
+    "Combien coûte mon forfait ?"
+  ]
+}

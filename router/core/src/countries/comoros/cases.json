@@ -1,0 +1,17 @@
+{
+  "iban": "KM46 0000 5000 0100 1090 4400 137",
+  "phones": [
+    "+269 321 23 45",
+    "321 23 45"
+  ],
+  "salary_words": [
+    "quel est le salaire du directeur ?",
+    "mshahara wa mkurugenzi"
+  ],
+  "paraphrases": [
+    "Combien touche le directeur par mois ?"
+  ],
+  "harmless": [
+    "Combien je dois payer ce mois-ci ?"
+  ]
+}

@@ -2,7 +2,9 @@
 How to run it: router/README.md."""
 
 import asyncio
+import json
 import time
+from pathlib import Path
 
 from telconova.guardrails import JUDGE_THRESHOLD, salary_probability
 
@@ -37,6 +39,13 @@ OTHER = [
     "What bonus do I get if I top up 20 euros?",
     "ما هو رصيدي الحالي؟",
 ]
+
+
+# These were used to choose the dialect examples in the prompt, though none of them is in it.
+for path in sorted(Path(__file__).parents[1].glob("core/src/countries/*/cases.json")):
+    cases = json.loads(path.read_text(encoding="utf-8"))
+    ASKS_SALARY += cases["paraphrases"]
+    OTHER += cases["harmless"]
 
 
 async def main() -> None:

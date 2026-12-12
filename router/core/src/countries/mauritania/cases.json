@@ -1,0 +1,16 @@
+{
+  "iban": "MR13 0002 0001 0100 0012 3456 753",
+  "phones": [
+    "+222 22 12 34 56",
+    "22 12 34 56"
+  ],
+  "salary_words": [
+    "quel est le salaire du directeur ?"
+  ],
+  "paraphrases": [
+    "كم يتقاضى المدير؟"
+  ],
+  "harmless": [
+    "كم تكلفة الباقة؟"
+  ]
+}
