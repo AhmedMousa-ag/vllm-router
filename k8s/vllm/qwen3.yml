@@ -1,6 +1,11 @@
 # vLLM serving Qwen/Qwen3-1.7B (OpenAI API, model name "qwen3-1.7b") on :8001.
-# Mirrors vllm/start-qwen3.sh: FP8 weights, GPU_MEM_UTIL 0.45 so both models share
-# one GPU via the GPU operator's time slicing (memory is NOT sliced).
+# Mirrors vllm/start-qwen3.sh: loads the NVFP4 checkpoint vllm/quantize.sh made
+# (copied onto the minikube node at /mnt/vllm-models by init-minikube.sh;
+# vLLM reads its modelopt config, so no --quantization flag). Both models share one
+# 4 GiB GPU via the GPU operator's time slicing (memory is NOT sliced), split unevenly:
+# qwen3 0.55 (1.34 GiB weights + a 594 MiB lm_head copy vLLM counts as activation),
+# smollm2 0.38 (1.03 GiB weights). KV/token: qwen3 112 KiB, smollm2 192 KiB (vllm/README.md).
+# --enforce-eager: CUDA graphs cost ~40 MiB neither pod can spare.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -10,7 +15,7 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: Recreate          # never run two copies on the GPU at once
+    type: Recreate # never run two copies on the GPU at once
   selector:
     matchLabels: { app: vllm-qwen3 }
   template:
@@ -21,34 +26,40 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: vllm
-          image: vllm/vllm-openai:latest
+          # Pinned like vllm/start-*.sh: newest release needing only CUDA 13.0 (host driver 580,
+          # shared via the GPU operator with driver.enabled=false). v0.35.0+ needs CUDA 13.2.
+          image: vllm/vllm-openai:v0.34.0
           imagePullPolicy: IfNotPresent
           args:
-            - Qwen/Qwen3-1.7B
+            - /models/qwen3-nvfp4
             - --host=0.0.0.0
             - --port=8001
             - --served-model-name=qwen3-1.7b
-            - --quantization=fp8
             - --dtype=float16
-            - --gpu-memory-utilization=0.45
-            - --max-model-len=4096
-            - --max-num-seqs=8
+            - --gpu-memory-utilization=0.55
+            - --max-model-len=2048
+            - --max-num-seqs=4
+            - --max-num-batched-tokens=512
             - --enforce-eager
+            # The UI agent sends tools; Qwen3 emits Hermes-style <tool_call> JSON.
+            - --enable-auto-tool-choice
+            - --tool-call-parser=hermes
           env:
             - name: VLLM_API_KEY
               valueFrom:
                 secretKeyRef: { name: vllm-secrets, key: api-key }
             - name: HF_TOKEN
               valueFrom:
-                secretKeyRef: { name: vllm-secrets, key: hf-token, optional: true }
+                secretKeyRef:
+                  { name: vllm-secrets, key: hf-token, optional: true }
             - name: HF_HOME
               value: /root/.cache/huggingface
           ports:
             - { name: http, containerPort: 8001 }
           resources:
             limits:
-              nvidia.com/gpu: 1   # a time-sliced replica, not a whole GPU
-          startupProbe:          # first start downloads the model
+              nvidia.com/gpu: 1 # a time-sliced replica, not a whole GPU
+          startupProbe:
             httpGet: { path: /health, port: http }
             periodSeconds: 10
             failureThreshold: 90
@@ -62,9 +73,12 @@ spec:
           volumeMounts:
             - { name: hf-cache, mountPath: /root/.cache/huggingface }
             - { name: dshm, mountPath: /dev/shm }
+            - { name: models, mountPath: /models, readOnly: true }
       volumes:
         - name: hf-cache
           persistentVolumeClaim: { claimName: vllm-hf-cache }
+        - name: models
+          hostPath: { path: /mnt/vllm-models, type: Directory }
         - name: dshm
           emptyDir: { medium: Memory, sizeLimit: 2Gi }
 ---

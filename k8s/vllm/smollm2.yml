@@ -1,6 +1,12 @@
 # vLLM serving HuggingFaceTB/SmolLM2-1.7B-Instruct (OpenAI API, model name "smollm2-1.7b") on :8002.
-# Mirrors vllm/start-smollm2.sh: FP8 weights, GPU_MEM_UTIL 0.45 so both models share
-# one GPU via the GPU operator's time slicing (memory is NOT sliced).
+# Mirrors vllm/start-smollm2.sh: loads the NVFP4 checkpoint vllm/quantize.sh made
+# (copied onto the minikube node at /mnt/vllm-models by init-minikube.sh;
+# vLLM reads its modelopt config, so no --quantization flag). Both models share one
+# 4 GiB GPU via the GPU operator's time slicing (memory is NOT sliced), split unevenly:
+# qwen3 0.55 (1.34 GiB weights + a 594 MiB lm_head copy vLLM counts as activation),
+# smollm2 0.38 (1.03 GiB weights). KV/token: qwen3 112 KiB, smollm2 192 KiB (vllm/README.md).
+# --enforce-eager: CUDA graphs cost ~40 MiB neither pod can spare.
+# Starts only after vllm-qwen3 is healthy: qwen3's load spike OOMs if smollm2 already holds memory.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -10,7 +16,7 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: Recreate          # never run two copies on the GPU at once
+    type: Recreate # never run two copies on the GPU at once
   selector:
     matchLabels: { app: vllm-smollm2 }
   template:
@@ -19,36 +25,60 @@ spec:
     spec:
       runtimeClassName: nvidia
       terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: wait-for-qwen3
+          image: vllm/vllm-openai:v0.34.0 # already on the node; no extra pull
+          imagePullPolicy: IfNotPresent
+          command:
+            - python3
+            - -c
+            - |
+              import time, urllib.request
+              while True:
+                  try:
+                      urllib.request.urlopen("http://vllm-qwen3:8001/health", timeout=2)
+                      break
+                  except Exception:
+                      print("waiting for vllm-qwen3 /health", flush=True)
+                      time.sleep(5)
       containers:
         - name: vllm
-          image: vllm/vllm-openai:latest
+          # Pinned like vllm/start-*.sh: newest release needing only CUDA 13.0 (host driver 580,
+          # shared via the GPU operator with driver.enabled=false). v0.35.0+ needs CUDA 13.2.
+          image: vllm/vllm-openai:v0.34.0
           imagePullPolicy: IfNotPresent
           args:
-            - HuggingFaceTB/SmolLM2-1.7B-Instruct
+            - /models/smollm2-nvfp4
             - --host=0.0.0.0
             - --port=8002
             - --served-model-name=smollm2-1.7b
-            - --quantization=fp8
             - --dtype=float16
-            - --gpu-memory-utilization=0.45
-            - --max-model-len=4096
-            - --max-num-seqs=8
+            - --gpu-memory-utilization=0.38
+            - --max-model-len=1536
+            - --max-num-seqs=4
+            - --max-num-batched-tokens=512
             - --enforce-eager
+            # Tools: same parser as qwen3, but SmolLM2's own chat template ignores tools,
+            # so serve ours (ConfigMap made by init-minikube.sh from vllm/smollm2-chat-template.jinja).
+            - --enable-auto-tool-choice
+            - --tool-call-parser=hermes
+            - --chat-template=/templates/smollm2-chat-template.jinja
           env:
             - name: VLLM_API_KEY
               valueFrom:
                 secretKeyRef: { name: vllm-secrets, key: api-key }
             - name: HF_TOKEN
               valueFrom:
-                secretKeyRef: { name: vllm-secrets, key: hf-token, optional: true }
+                secretKeyRef:
+                  { name: vllm-secrets, key: hf-token, optional: true }
             - name: HF_HOME
               value: /root/.cache/huggingface
           ports:
             - { name: http, containerPort: 8002 }
           resources:
             limits:
-              nvidia.com/gpu: 1   # a time-sliced replica, not a whole GPU
-          startupProbe:          # first start downloads the model
+              nvidia.com/gpu: 1 # a time-sliced replica, not a whole GPU
+          startupProbe:
             httpGet: { path: /health, port: http }
             periodSeconds: 10
             failureThreshold: 90
@@ -62,9 +92,15 @@ spec:
           volumeMounts:
             - { name: hf-cache, mountPath: /root/.cache/huggingface }
             - { name: dshm, mountPath: /dev/shm }
+            - { name: models, mountPath: /models, readOnly: true }
+            - { name: chat-template, mountPath: /templates, readOnly: true }
       volumes:
         - name: hf-cache
           persistentVolumeClaim: { claimName: vllm-hf-cache }
+        - name: models
+          hostPath: { path: /mnt/vllm-models, type: Directory }
+        - name: chat-template
+          configMap: { name: smollm2-chat-template }
         - name: dshm
           emptyDir: { medium: Memory, sizeLimit: 2Gi }
 ---
