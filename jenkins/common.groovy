@@ -1,4 +1,4 @@
-// Shared steps for router/, vllm/ and k8s/monitoring/ Jenkinsfiles.
+// Shared steps for the ui/, router/, vllm/ and k8s/monitoring/ Jenkinsfiles.
 // Usage: ci = load 'jenkins/common.groovy' (runs from the repo root; needs docker, kubectl and minikube).
 
 // True on a manual or first build, or when a commit touched one of the path prefixes.

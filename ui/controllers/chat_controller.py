@@ -1,6 +1,7 @@
 """Controller: holds session state and mediates between view and model."""
 
 import streamlit as st
+
 from models.chat_model import ChatModel, GatewayError
 from models.customer import DEMO_CUSTOMERS, Customer
 from models.message import Message
