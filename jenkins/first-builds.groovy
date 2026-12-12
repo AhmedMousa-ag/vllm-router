@@ -7,7 +7,9 @@ import jenkins.model.Jenkins
 import org.jenkinsci.plugins.workflow.job.WorkflowJob
 
 Jenkins.get().getAllItems(WorkflowJob).each { job ->
-    if (job.buildable && job.SCMTrigger && job.SCMs.empty) {
+    // The build polling compares with.
+    def last = job.lastSuccessfulBuild ?: job.lastCompletedBuild
+    if (job.buildable && job.SCMTrigger && !last?.checkouts(null)) {
         println "first-builds: starting ${job.fullName}"
         job.scheduleBuild2(0, new CauseAction(new SCMTrigger.SCMTriggerCause('first build: nothing to compare with yet')))
     }
