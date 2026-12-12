@@ -70,8 +70,10 @@ find "$K8S_DIR" -name 'namespace.yml' -exec kubectl apply -f {} \;
 kubectl create configmap smollm2-chat-template -n vllm-telconova \
   --from-file="$ROOT_DIR/vllm/smollm2-chat-template.jinja" --dry-run=client -o yaml | kubectl apply -f -
 # servicemonitors/ needs the prometheus-operator CRDs: monitoring.sh applies it.
-find "$K8S_DIR" -name '*.yml' -not -path '*/servicemonitors/*' -print0 \
+find "$K8S_DIR" -name '*.yml' -not -path '*/servicemonitors/*' -not -path '*/dashboards/*' -print0 \
   | xargs -0 -n1 kubectl apply -f
+# Kustomize builds the Grafana dashboards ConfigMap from the JSON files.
+kubectl apply -k "$K8S_DIR/monitoring/dashboards"
 # The image tag is always :latest, so a rebuilt gateway only goes live with a restart.
 kubectl -n router-telconova rollout restart deployment/litellm-gateway
 

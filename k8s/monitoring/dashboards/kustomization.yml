@@ -1,0 +1,17 @@
+# Builds the Grafana dashboards ConfigMap from the JSON files in this folder.
+# Apply with: kubectl apply -k k8s/monitoring/dashboards
+# To add a dashboard, put its JSON file here and list it under files.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+configMapGenerator:
+  - name: telconova-llm-dashboard
+    files:
+      - telconova-llm.json
+      - telconova-gpu.json
+    options:
+      # Fixed name: otherwise every change leaves an old ConfigMap behind.
+      disableNameSuffixHash: true
+      labels:
+        # The kube-prometheus-stack Grafana sidecar loads ConfigMaps with this label.
+        grafana_dashboard: "1"
