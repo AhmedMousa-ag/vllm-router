@@ -11,6 +11,7 @@ import os
 import modelopt.torch.quantization as mtq
 import torch
 from datasets import load_dataset
+from huggingface_hub import snapshot_download
 from modelopt.torch.export import export_hf_checkpoint
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -33,8 +34,14 @@ def main():
     p.add_argument("--device", default=os.getenv("DEVICE", "cuda" if torch.cuda.is_available() else "cpu"))
     a = p.parse_args()
 
-    tok = AutoTokenizer.from_pretrained(a.model_id)
-    model = AutoModelForCausalLM.from_pretrained(a.model_id, torch_dtype=torch.bfloat16).to(a.device).eval()
+    # Load from a local snapshot (in HF_HOME, so reruns don't re-download) so the
+    # export can also copy the non-model files (tokenizer, chat template, ...).
+    src = snapshot_download(
+        a.model_id,
+        allow_patterns=["*.json", "*.safetensors", "*.jinja", "*.txt", "*.model", "*.py"],
+    )
+    tok = AutoTokenizer.from_pretrained(src)
+    model = AutoModelForCausalLM.from_pretrained(src, torch_dtype=torch.bfloat16).to(a.device).eval()
 
     texts = calib_texts(a.calib_size)
 

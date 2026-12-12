@@ -1,0 +1,32 @@
+{#- SmolLM2's own chat template, plus tools. Its original ignores `tools`, so the model
+    would never see them. Without tools the output is identical to the original.
+    Tool calls use the Hermes format that vLLM's "hermes" parser reads. -#}
+{%- set ns = namespace(system='You are a helpful AI assistant named SmolLM, trained by Hugging Face') -%}
+{%- if messages[0]['role'] == 'system' -%}
+  {%- set ns.system = messages[0]['content'] -%}
+  {%- set messages = messages[1:] -%}
+{%- endif -%}
+{{- '<|im_start|>system\n' + ns.system -}}
+{%- if tools -%}
+  {{- '\n\nYou have access to the following tools:\n<tools>\n' -}}
+  {%- for tool in tools -%}
+    {{- (tool.function if tool.function is defined else tool) | tojson + '\n' -}}
+  {%- endfor -%}
+  {{- '</tools>\n\nTo call a tool, reply with only:\n<tool_call>\n{"name": "func_name", "arguments": {"arg": "value"}}\n</tool_call>\nOnly call a tool when the user asks for information it provides. Never invent arguments. For greetings, thanks or small talk, do not call a tool: reply with a short friendly sentence.' -}}
+{%- endif -%}
+{{- '<|im_end|>\n' -}}
+{%- for message in messages -%}
+  {%- if message['role'] == 'tool' -%}
+    {{- '<|im_start|>user\n<tool_response>\n' + message['content'] + '\n</tool_response>\nAnswer my question in a plain sentence using these values.<|im_end|>\n' -}}
+  {%- else -%}
+    {{- '<|im_start|>' + message['role'] + '\n' + (message['content'] or '') -}}
+    {%- for call in message['tool_calls'] or [] -%}
+      {%- set call = call.function if call.function is defined else call -%}
+      {{- '<tool_call>\n{"name": "' + call.name + '", "arguments": ' -}}
+      {{- call.arguments if call.arguments is string else call.arguments | tojson -}}
+      {{- '}\n</tool_call>' -}}
+    {%- endfor -%}
+    {{- '<|im_end|>\n' -}}
+  {%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}{{- '<|im_start|>assistant\n' -}}{%- endif -%}

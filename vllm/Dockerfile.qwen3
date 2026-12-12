@@ -1,0 +1,27 @@
+# vLLM image serving Qwen/Qwen3-1.7B (OpenAI API, model name "qwen3-1.7b") on :8001.
+# Built and run by start-qwen3.sh. Build context: this directory (for serve.sh).
+#
+# Weights: mount the quantize.sh checkpoint (models/qwen3-nvfp4) at /model and
+# vLLM reads its modelopt config; without it the HF model is downloaded to
+# $HF_HOME and quantized to FP8 on the fly. Every ENV below can be overridden
+# with `docker run -e`; pass the API key the same way (-e VLLM_API_KEY=...),
+# without it the API is open.
+ARG VLLM_TAG=latest
+FROM vllm/vllm-openai:${VLLM_TAG}
+
+ENV MODEL="Qwen/Qwen3-1.7B" \
+    SERVED_NAME="qwen3-1.7b" \
+    HOST="0.0.0.0" \
+    PORT="8001" \
+    GPU_MEM_UTIL="0.45" \
+    MAX_MODEL_LEN="4096" \
+    MAX_NUM_SEQS="8" \
+    TOOL_CALL_PARSER="hermes" \
+    HF_HOME=/hf-cache
+
+COPY --chmod=755 serve.sh /usr/local/bin/serve.sh
+
+EXPOSE 8001
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15m --retries=3 \
+  CMD python3 -c "import os,urllib.request; urllib.request.urlopen('http://localhost:%s/health' % os.environ['PORT'], timeout=5)"
+ENTRYPOINT ["/usr/local/bin/serve.sh"]

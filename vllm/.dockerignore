@@ -1,0 +1,5 @@
+*
+!quantize.py
+!quantize-models.sh
+!serve.sh
+!smollm2-chat-template.jinja

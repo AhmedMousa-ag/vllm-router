@@ -1,44 +1,46 @@
 #!/usr/bin/env bash
-# Serves Qwen/Qwen3-1.7B with vLLM's OpenAI-compatible API at http://$HOST:$PORT/v1
-# (model name in requests: "qwen3-1.7b"). Weights are always quantized to FP8 as they
-# load; no pre-quantized checkpoint is needed. FP8 is native on Ada/Hopper/
-# Blackwell; on Ampere vLLM falls back to FP8 weight-only (FP16 compute).
-# Needs ~2 GB of GPU memory for weights, so both models won't fit on a 4 GB GPU.
-#
-# Requires: pip install vllm
-# The model is pulled from Hugging Face on first run (set HF_TOKEN if needed).
+# Builds Dockerfile.qwen3 and runs it: Qwen3-1.7B served by vLLM's OpenAI API at
+# http://localhost:8001/v1 (model name "qwen3-1.7b"). Serves the quantize.sh
+# checkpoint models/qwen3-nvfp4, mounted read-only at /model.
+# Runs in the foreground: Ctrl-C stops and removes the container.
+# Optional overrides passed through if set: DTYPE, GPU_MEM_UTIL, MAX_MODEL_LEN,
+# MAX_NUM_SEQS, HF_TOKEN, VLLM_API_KEY (default "EMPTY"). Defaults live in Dockerfile.qwen3.
 set -euo pipefail
+cd "$(dirname "$0")"
+source ./common.sh
 
-MODEL="${MODEL:-Qwen/Qwen3-1.7B}"
-SERVED_NAME="${SERVED_NAME:-qwen3-1.7b}"
-HOST="${HOST:-0.0.0.0}"
-PORT="${PORT:-8001}"
-# Share of the WHOLE GPU's memory vLLM reserves. GPU time slicing (e.g. k8s)
-# shares compute only, not memory: keep the sum across pods on a GPU < 1.
-GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.45}"
-MAX_MODEL_LEN="${MAX_MODEL_LEN:-4096}"
-MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"
-API_KEY="${VLLM_API_KEY:-EMPTY}"
+VLLM_TAG="v0.34.0"   # vllm/vllm-openai base image, pinned: newest needing only CUDA 13.0 (driver 580; v0.35.0 needs 13.2)
+IMAGE="vllm-qwen3:$VLLM_TAG"
+CONTAINER="vllm-qwen3"
+PORT="8001"
+QUANT_DIR="$PWD/models/qwen3-nvfp4"
+HF_CACHE="$HOME/.cache/huggingface"
+export VLLM_API_KEY="${VLLM_API_KEY:-EMPTY}"
 
-# Prefer the checkpoint quantize.sh made (vLLM reads its modelopt config itself);
-# otherwise quantize the original weights to FP8 on the fly while loading.
-QFORMAT="${QFORMAT:-nvfp4}"
-QUANT_DIR="${QUANT_DIR:-$(dirname "$0")/models/qwen3-$QFORMAT}"
-if [ -f "$QUANT_DIR/config.json" ]; then
-  MODEL="$QUANT_DIR"; QUANT_ARGS=()
-else
-  QUANT_ARGS=(--quantization fp8)
+if [ ! -f "$QUANT_DIR/config.json" ]; then
+  echo "$QUANT_DIR not found: run quantize.sh first." >&2
+  exit 1
 fi
+require_nvidia_docker
+mkdir -p "$HF_CACHE"
 
-# exec so vLLM becomes PID 1 in a container and receives SIGTERM directly.
-exec vllm serve "$MODEL" \
-  --host "$HOST" \
-  --port "$PORT" \
-  --served-model-name "$SERVED_NAME" \
-  "${QUANT_ARGS[@]}" \
-  --dtype float16 \
-  --gpu-memory-utilization "$GPU_MEM_UTIL" \
-  --max-model-len "$MAX_MODEL_LEN" \
-  --max-num-seqs "$MAX_NUM_SEQS" \
-  --enforce-eager \
-  --api-key "$API_KEY"
+# .dockerignore keeps the context to serve.sh (models/ is not sent).
+docker build --build-arg VLLM_TAG="$VLLM_TAG" -t "$IMAGE" -f Dockerfile.qwen3 .
+
+docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+echo ">> http://localhost:$PORT/v1"
+# --ipc=host: vLLM/PyTorch need more shared memory than Docker's 64 MB default.
+# -e VAR (no value) copies VAR from this env, so unset overrides keep the image default.
+exec docker run --rm --name "$CONTAINER" \
+  --gpus all \
+  --ipc=host \
+  -p "$PORT:$PORT" \
+  -v "$HF_CACHE:/hf-cache" \
+  -v "$QUANT_DIR:/model:ro" \
+  ${DTYPE:+-e DTYPE} \
+  ${GPU_MEM_UTIL:+-e GPU_MEM_UTIL} \
+  ${MAX_MODEL_LEN:+-e MAX_MODEL_LEN} \
+  ${MAX_NUM_SEQS:+-e MAX_NUM_SEQS} \
+  ${HF_TOKEN:+-e HF_TOKEN} \
+  -e VLLM_API_KEY \
+  "$IMAGE"

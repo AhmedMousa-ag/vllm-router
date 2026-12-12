@@ -1,0 +1,30 @@
+# vLLM image serving HuggingFaceTB/SmolLM2-1.7B-Instruct (OpenAI API, model name "smollm2-1.7b") on :8002.
+# Built and run by start-smollm2.sh. Build context: this directory (for serve.sh).
+#
+# Weights: mount the quantize.sh checkpoint (models/smollm2-nvfp4) at /model and
+# vLLM reads its modelopt config; without it the HF model is downloaded to
+# $HF_HOME and quantized to FP8 on the fly. Every ENV below can be overridden
+# with `docker run -e`; pass the API key the same way (-e VLLM_API_KEY=...),
+# without it the API is open.
+ARG VLLM_TAG=latest
+FROM vllm/vllm-openai:${VLLM_TAG}
+
+ENV MODEL="HuggingFaceTB/SmolLM2-1.7B-Instruct" \
+    SERVED_NAME="smollm2-1.7b" \
+    HOST="0.0.0.0" \
+    PORT="8002" \
+    GPU_MEM_UTIL="0.50" \
+    MAX_MODEL_LEN="4096" \
+    MAX_NUM_SEQS="8" \
+    TOOL_CALL_PARSER="hermes" \
+    CHAT_TEMPLATE="/templates/smollm2-chat-template.jinja" \
+    HF_HOME=/hf-cache
+
+COPY --chmod=755 serve.sh /usr/local/bin/serve.sh
+# SmolLM2's own chat template ignores tools; this one adds them.
+COPY --chmod=644 smollm2-chat-template.jinja /templates/
+
+EXPOSE 8002
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15m --retries=3 \
+  CMD python3 -c "import os,urllib.request; urllib.request.urlopen('http://localhost:%s/health' % os.environ['PORT'], timeout=5)"
+ENTRYPOINT ["/usr/local/bin/serve.sh"]
