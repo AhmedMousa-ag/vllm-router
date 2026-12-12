@@ -1,15 +1,34 @@
 services:
+  # Runs the Jenkinsfiles against the host's Docker and minikube.
+  # The Docker socket gives Jenkins jobs root-equivalent access to this machine: only run trusted code.
   jenkins:
-    image: jenkins/jenkins:lts-jdk21
+    build: ./jenkins
+    image: telconova-jenkins:latest
     container_name: jenkins
     restart: unless-stopped
-    ports:
-      - "8080:8080"
-      - "50000:50000"
+    # Host network (UI on :8080, agents on :50000): minikube publishes its ports on the host's 127.0.0.1.
+    network_mode: host
+    # Group that owns /var/run/docker.sock; start.sh sets it.
+    group_add: ["${DOCKER_GID:-984}"]
+    environment:
+      KUBECONFIG: ${HOME}/.kube/config
+      MINIKUBE_HOME: ${HOME}/.minikube
+      # preferIPv4Stack: fixes plugin installation (reaching the plugin server).
+      # workspacesDir: jobs bind-mount their workspace, so its path must be the same on the host.
+      JAVA_OPTS: >-
+        -Djava.net.preferIPv4Stack=true
+        -Djenkins.model.Jenkins.workspacesDir=${HOME}/.jenkins-workspace/$${ITEM_FULL_NAME}
     volumes:
       - jenkins-data:/var/jenkins_home
-    environment:
-      - JAVA_OPTS=-Djava.net.preferIPv4Stack=true #Fixes plugins installation problem to access the plugins server.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same paths as on the host: the kubeconfig points at certificates by absolute path.
+      # The whole .kube folder, because minikube replaces the config file on every start.
+      - ${HOME}/.kube:${HOME}/.kube:ro
+      - ${HOME}/.minikube:${HOME}/.minikube
+      - type: bind
+        source: ${HOME}/.jenkins-workspace
+        target: ${HOME}/.jenkins-workspace
+        bind: { create_host_path: false } # Docker would create it owned by root; start.sh makes it
 
 volumes:
   jenkins-data:

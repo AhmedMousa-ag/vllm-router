@@ -15,7 +15,9 @@ export PATH="$BIN_DIR:$PATH"
 "$SETUP_DIR/monitoring.sh"
 "$SETUP_DIR/dcgm-exporter.sh"
 
-docker compose up -d
+# Jenkins: workspace shared with the host's Docker, and access to its socket (see docker-compose.yml).
+mkdir -p "$HOME/.jenkins-workspace"
+DOCKER_GID="$(stat -c %g /var/run/docker.sock)" docker compose up -d --build
 
 IP="$(minikube ip)"
 echo ">> Grafana:    http://$IP:30300 (admin/admin)"
