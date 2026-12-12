@@ -1,13 +1,15 @@
 // Shared steps for the ui/, router/, vllm/ and k8s/monitoring/ Jenkinsfiles.
 // Usage: ci = load 'jenkins/common.groovy' (runs from the repo root; needs docker, kubectl and minikube).
 
-// True on a manual or first build, or when a commit touched one of the path prefixes.
+// True on a manual or first build, after a build that did not succeed (its changes are not live yet),
+// or when a commit touched one of the path prefixes.
 boolean changed(List<String> prefixes) {
     def manual = currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause')
     def files = currentBuild.changeSets.collectMany { cs ->
         cs.items.collectMany { it.affectedPaths as List }
     }
-    def result = manual || files.isEmpty() || files.any { f -> prefixes.any { p -> f.startsWith(p) } }
+    def retry = currentBuild.previousBuild && currentBuild.previousBuild.result != 'SUCCESS'
+    def result = manual || retry || files.isEmpty() || files.any { f -> prefixes.any { p -> f.startsWith(p) } }
     echo "Changed (${prefixes.join(', ')}): ${result}"
     return result
 }
@@ -15,6 +17,14 @@ boolean changed(List<String> prefixes) {
 // Only real errors (syntax, undefined names, unused imports), not style.
 void ruff(String path) {
     sh "docker run --rm -v \"\$PWD/${path}:/src:ro\" ghcr.io/astral-sh/ruff:0.17.6 check --no-cache --select E9,F /src"
+}
+
+// Streams the image into minikube's Docker. `minikube image load` keeps all of it in memory (over 1 GB).
+void loadImage(String image) {
+    sh """
+        docker save ${image} | docker exec -i minikube docker load
+        docker exec minikube docker image inspect ${image} >/dev/null
+    """
 }
 
 // Applies manifests in order (shell globs allowed); list the namespace first.

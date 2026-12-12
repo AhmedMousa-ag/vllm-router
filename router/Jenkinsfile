@@ -61,7 +61,7 @@ pipeline {
 
                 stage('Load into minikube') {
                     steps {
-                        sh 'minikube image load ${IMAGE_NAME}:${IMAGE_TAG}'
+                        script { ci.loadImage("${env.IMAGE_NAME}:${env.IMAGE_TAG}") }
                     }
                 }
 

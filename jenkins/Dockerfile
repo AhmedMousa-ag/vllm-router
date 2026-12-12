@@ -22,5 +22,6 @@ RUN set -eu; \
         chmod 755 "/usr/local/bin/$name"; \
     done
 USER jenkins
-# .override: replaces the copy in the jenkins-data volume on every start.
+# .override: replaces the copies in the jenkins-data volume on every start.
+COPY executors.groovy /usr/share/jenkins/ref/init.groovy.d/executors.groovy.override
 COPY first-builds.groovy /usr/share/jenkins/ref/init.groovy.d/first-builds.groovy.override
