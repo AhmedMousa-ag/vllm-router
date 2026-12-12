@@ -268,7 +268,7 @@ data:
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "percent"
+              "unit": "percentunit"
             },
             "overrides": []
           },
@@ -279,7 +279,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "avg by (gpu, modelName) (DCGM_FI_DEV_GPU_UTIL)",
+              "expr": "avg by (gpu, modelName) (DCGM_FI_DEV_GPU_UTIL_RATIO)",
               "legendFormat": "GPU {{gpu}}"
             }
           ]
@@ -300,7 +300,7 @@ data:
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "decmbytes"
+              "unit": "bytes"
             },
             "overrides": []
           },
@@ -311,7 +311,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "avg by (gpu) (DCGM_FI_DEV_FB_USED)",
+              "expr": "avg by (gpu) (DCGM_FI_DEV_FB_USED_BYTES)",
               "legendFormat": "GPU {{gpu}}"
             }
           ]
@@ -343,7 +343,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "avg by (gpu) (DCGM_FI_DEV_GPU_TEMP)",
+              "expr": "avg by (gpu) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)",
               "legendFormat": "GPU {{gpu}}"
             }
           ]
@@ -375,7 +375,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "avg by (gpu) (DCGM_FI_DEV_POWER_USAGE)",
+              "expr": "avg by (gpu) (DCGM_FI_DEV_BOARD_POWER_WATTS)",
               "legendFormat": "GPU {{gpu}}"
             }
           ]

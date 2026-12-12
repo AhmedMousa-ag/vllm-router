@@ -4,7 +4,7 @@
 set -euo pipefail
 
 NAMESPACE="monitoring"
-VERSION=""   # empty = latest chart
+VERSION="4.10.0"   # pinned: newer charts can rename metrics that grafana-dashboard.yml uses
 SERVICE_MONITOR="true"  # true once prometheus-operator CRDs exist
 
 for bin in kubectl helm; do
