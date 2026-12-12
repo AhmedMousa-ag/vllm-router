@@ -44,6 +44,7 @@ spec:
                 secretKeyRef: { name: router-secrets, key: client-keys }
           ports:
             - { name: http, containerPort: 4000 }
+            - { name: metrics, containerPort: 4001 }
           resources:
             requests: { cpu: 250m, memory: 512Mi }
             limits: { cpu: "1", memory: 1Gi }
@@ -70,3 +71,16 @@ spec:
   selector: { app: litellm-gateway }
   ports:
     - { name: http, port: 4000, targetPort: http, nodePort: 30440 }
+---
+# Metrics without an API key, for Prometheus. ClusterIP: not reachable from outside the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-gateway-metrics
+  namespace: router-telconova
+  labels: { app: litellm-gateway, component: gateway-metrics }
+spec:
+  type: ClusterIP
+  selector: { app: litellm-gateway }
+  ports:
+    - { name: metrics, port: 4001, targetPort: metrics }

@@ -44,7 +44,7 @@ _JUDGE_MODEL = os.getenv("GUARDRAIL_JUDGE_MODEL", "qwen3-1.7b")
 _JUDGE_TIMEOUT = float(os.getenv("GUARDRAIL_JUDGE_TIMEOUT", "5"))
 
 
-async def salary_probability(text: str, request_id: str = "") -> float:
+async def salary_probability(text: str, request_id: str | None = None) -> float:
     """Probability that the (already masked) text asks what someone earns. Raises if the judge fails."""
     async with httpx.AsyncClient(timeout=_JUDGE_TIMEOUT) as client:
         response = await client.post(
@@ -52,7 +52,7 @@ async def salary_probability(text: str, request_id: str = "") -> float:
             headers={
                 "Authorization": f"Bearer {os.getenv('TRUSTED_API_KEY', '')}",
                 "Content-Type": "application/json",
-                "X-Request-Id": request_id,
+                **({"X-Request-Id": request_id} if request_id else {}),
             },
             content=judge_request(_JUDGE_MODEL, text),
         )
@@ -64,7 +64,7 @@ class Blocked(Exception):
     """The request must be refused. str(e) is the polite message for the user."""
 
 
-async def screen_request(data: dict, request_id: str, record) -> bool:
+async def screen_request(data: dict, request_id: str | None, record) -> bool:
     """Masks data in place and raises Blocked if it must be refused.
 
     Returns True if the input was flagged (trusted tier only).

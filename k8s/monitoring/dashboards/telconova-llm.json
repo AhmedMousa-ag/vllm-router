@@ -8,7 +8,8 @@
     "to": "now"
   },
   "tags": [
-    "vllm"
+    "vllm",
+    "gateway"
   ],
   "panels": [
     {
@@ -236,6 +237,324 @@
           },
           "expr": "sum by (model_name) (rate(vllm:request_success_total{model_name=~\"$model\"}[1m]))",
           "legendFormat": "{{model_name}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "row",
+      "title": "Gateway: routing, guardrails and errors",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "panels": []
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Routing decisions by tier",
+      "description": "Counts events, including the first one of each kind, which increase() would miss.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 25
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (tier) (max_over_time(telconova_routing_decisions_total[$__interval]) - (telconova_routing_decisions_total offset $__interval or min_over_time(telconova_routing_decisions_total[$__interval]) * 0))",
+          "legendFormat": "{{tier}}",
+          "interval": "1m"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "bargauge",
+      "title": "Routing reasons (selected time window)",
+      "description": "Counts events, including the first one of each kind, which increase() would miss.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 25
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (tier, reason) (max_over_time(telconova_routing_decisions_total[$__range]) - (telconova_routing_decisions_total offset $__range or min_over_time(telconova_routing_decisions_total[$__range]) * 0))",
+          "legendFormat": "{{tier}}: {{reason}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Guardrail redactions and blocks",
+      "description": "Counts events, including the first one of each kind, which increase() would miss.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 33
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (type, action) (max_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"}[$__interval]) - (telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"} offset $__interval or min_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"}[$__interval]) * 0))",
+          "legendFormat": "{{type}} {{action}}",
+          "interval": "1m"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "bargauge",
+      "title": "Guardrail totals (selected time window)",
+      "description": "Counts events, including the first one of each kind, which increase() would miss.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 33
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (stage, type, action) (max_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"}[$__range]) - (telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"} offset $__range or min_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"}[$__range]) * 0))",
+          "legendFormat": "{{stage}}: {{type}} {{action}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Errors and rejected requests",
+      "description": "Counts events, including the first one of each kind, which increase() would miss.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 41
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (tier, error) (max_over_time(telconova_tier_errors_total[$__interval]) - (telconova_tier_errors_total offset $__interval or min_over_time(telconova_tier_errors_total[$__interval]) * 0))",
+          "legendFormat": "{{tier}} model: {{error}}",
+          "interval": "1m"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason) (max_over_time(telconova_gateway_rejections_total[$__interval]) - (telconova_gateway_rejections_total offset $__interval or min_over_time(telconova_gateway_rejections_total[$__interval]) * 0))",
+          "legendFormat": "rejected: {{reason}}",
+          "interval": "1m"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "bargauge",
+      "title": "Error totals (selected time window)",
+      "description": "Counts events, including the first one of each kind, which increase() would miss.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 41
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (tier, error) (max_over_time(telconova_tier_errors_total[$__range]) - (telconova_tier_errors_total offset $__range or min_over_time(telconova_tier_errors_total[$__range]) * 0))",
+          "legendFormat": "{{tier}} model: {{error}}",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason) (max_over_time(telconova_gateway_rejections_total[$__range]) - (telconova_gateway_rejections_total offset $__range or min_over_time(telconova_gateway_rejections_total[$__range]) * 0))",
+          "legendFormat": "rejected: {{reason}}",
+          "instant": true
         }
       ]
     }

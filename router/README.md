@@ -74,7 +74,7 @@ Responses carry `x-telconova-tier`, `x-telconova-route-reason`, `x-telconova-gua
 
 ## Request ID and logs
 
-The client sends `x-request-id` (the gateway makes one up if it is missing). The gateway forwards it to vLLM as `X-Request-Id`. There is one JSON line per decision, for example:
+The client sends `x-request-id` and the gateway forwards it to vLLM as `X-Request-Id`. The gateway never makes one up: without the header, `request_id` is `null` in its logs. There is one JSON line per decision, for example:
 
 ```json
 {"event": "routing_decision", "request_id": "...", "client": "chat-ui", "requested": "auto",
@@ -83,7 +83,23 @@ The client sends `x-request-id` (the gateway makes one up if it is missing). The
 
 Guardrails log `guardrail_decision` (stage, type, action, request ID, never the value). Other events: `routing_rejected`, `auth_rejected`, `model_call_failed`. Logs never contain customer values or prompts (`turn_off_message_logging: true`).
 
+### Trace one message
+
+The UI logs `chat_started` and `chat_finished` (or `chat_failed`) with the request ID. The same ID is in the logs of the
+gateway and of the model. vLLM adds a prefix and suffix to it, and never logs message text (`--max-log-len 0`).
+
+```bash
+kubectl -n ui-telconova logs deploy/telconova-ui | grep chat_ | tail -5     # pick a request_id
+ID=<request_id>
+kubectl -n ui-telconova logs deploy/telconova-ui | grep "$ID"
+kubectl -n router-telconova logs deploy/litellm-gateway | grep "$ID"
+kubectl -n vllm-telconova logs deploy/vllm-qwen3 | grep "$ID"               # or deploy/vllm-smollm2 for external
+```
+
 ## Metrics (`GET /metrics`)
+
+Prometheus reads them without a key on port 4001, which only exists inside the cluster. On the public port 4000,
+`/metrics` needs a client key, because the metrics name the real models.
 
 These are LiteLLM's own metrics (requests, tokens and latency per model, by key alias), plus:
 `telconova_routing_decisions_total{client,requested,tier,reason}`,
@@ -95,6 +111,8 @@ Prometheus scrapes them through `k8s/monitoring/servicemonitors/gateway.yml`.
 
 Kubernetes: `./start.sh` builds `telconova-router` into minikube and applies `k8s/router/`. The gateway is at
 `http://litellm-gateway.router-telconova.svc.cluster.local:4000/v1` inside the cluster and at `http://$(minikube ip):30440/v1` from the host.
+The UI can run anywhere, so `k8s/router/networkpolicy.yml` allows traffic from and to any address. Only the client API keys
+control access, so replace the placeholder keys before exposing the gateway.
 Set real keys as `k8s/router/secret.yml` describes. The `chat-ui` key must equal `ui-secrets/gateway-api-key`.
 
 Docker, local vLLMs on :8001/:8002:
@@ -108,7 +126,7 @@ docker run --rm --network host --env-file router/.env telconova-router
 ## Tests (no GPU needed)
 
 The real gateway image runs in front of two mock vLLMs that record what they receive. A second gateway has its trusted
-backend down.
+backend down. The UI's real agent and tools run against the gateway too.
 
 ```bash
 docker compose -f router/tests/compose.yml up --build --abort-on-container-exit --exit-code-from tests
@@ -121,10 +139,12 @@ What the tests cover:
 - When trusted is down: a 503, and nothing reaches external.
 - Bad keys and real model names are rejected.
 - Clients cannot inject fallbacks or an `api_base`.
-- The request ID reaches the model.
+- One request ID links the UI log, the gateway and the model; the gateway never makes one up.
+- `/metrics` needs a key on the public port.
 - Responses never reveal the real model or its URL.
 - Phones, IBANs and cards never reach any model unmasked, and are masked in answers, streamed or not.
 - A salary request is refused with no model call; a paraphrase is refused by the judge.
+- The UI's tools always use the session's customer ID, even when the model calls them with another customer's.
 
 The mock judge only recognises the word "earn". To measure the real one, with a port-forward to vLLM:
 

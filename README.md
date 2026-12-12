@@ -155,3 +155,23 @@ minikube stop         # the cluster; start.sh brings it back
 ```
 
 `minikube delete` removes the cluster and everything in it.
+
+## Run the leak tests
+
+One command, from the repo root. It only needs Docker: no GPU, no cluster, and the stack does not have to be running.
+
+```bash
+docker compose -f router/tests/compose.yml up --build --abort-on-container-exit --exit-code-from tests
+```
+
+It exits with 0 when every test passes. The tests prove that:
+
+| Guarantee | Tests |
+|---|---|
+| A phone number, IBAN or card number never reaches any model unmasked | [test_gateway.py](router/tests/test_gateway.py), [test_guardrails.py](router/tests/test_guardrails.py) |
+| Customer data never reaches the external model, even when trusted is down | [test_gateway.py](router/tests/test_gateway.py), [test_policy.py](router/tests/test_policy.py) |
+| A salary request is blocked before any model call | [test_gateway.py](router/tests/test_gateway.py) |
+| A tool always uses the session's customer ID, even if asked about another customer | [test_session_customer.py](router/tests/test_session_customer.py) |
+
+Remove the test containers afterwards with `docker compose -f router/tests/compose.yml down`. More detail is in
+[router/README.md](router/README.md#tests-no-gpu-needed).

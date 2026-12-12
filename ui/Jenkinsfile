@@ -1,7 +1,9 @@
 // CI/CD for the Streamlit UI (ui/). Jenkins job Script Path: ui/Jenkinsfile
 // Runs from the repo root, so paths below are relative to it.
 // Builds ui/Dockerfile once, runs the checks inside that image, then loads it into minikube and rolls it out to the ui-telconova namespace.
-// Needs docker, kubectl and minikube on the agent.
+// Also runs the leak tests (router/tests/compose.yml), which build the gateway image too.
+// Needs docker (with compose), kubectl and minikube on the agent. The tests bind-mount the
+// workspace, so the Docker daemon must see it at the same path as the agent.
 def ci
 
 pipeline {
@@ -11,7 +13,7 @@ pipeline {
         timestamps()
         disableConcurrentBuilds()
         buildDiscarder(logRotator(numToKeepStr: '20'))
-        timeout(time: 20, unit: 'MINUTES')
+        timeout(time: 30, unit: 'MINUTES')
     }
 
     environment {
@@ -49,6 +51,13 @@ pipeline {
                                 python -m compileall -q .
                             '
                         '''
+                    }
+                }
+
+                stage('Leak tests') {
+                    steps {
+                        // Tests the agent and tools from this checkout against the gateway, before anything is deployed.
+                        script { ci.leakTests('telconova-ui-ci') }
                     }
                 }
 

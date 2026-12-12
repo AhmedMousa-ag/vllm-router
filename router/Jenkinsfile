@@ -1,6 +1,6 @@
 // CI/CD for the LiteLLM gateway (router/). Jenkins job Script Path: router/Jenkinsfile
 // Runs from the repo root, so paths below are relative to it.
-// Builds router/Dockerfile, runs the routing tests against that image with mock vLLMs (no GPU),
+// Builds router/Dockerfile, runs the leak tests against that image with mock vLLMs (no GPU),
 // then loads it into minikube and rolls it out to the router-telconova namespace.
 // Needs docker (with compose), kubectl and minikube on the agent. The tests bind-mount the
 // workspace, so the Docker daemon must see it at the same path as the agent.
@@ -20,7 +20,6 @@ pipeline {
         IMAGE_NAME = 'telconova-router'
         NAMESPACE  = 'router-telconova'
         DEPLOYMENT = 'litellm-gateway'
-        COMPOSE    = 'docker compose -p telconova-router-ci -f router/tests/compose.yml'
     }
 
     stages {
@@ -49,13 +48,10 @@ pipeline {
                     }
                 }
 
-                stage('Routing tests') {
+                stage('Leak tests') {
                     steps {
                         // Compose builds the same context, so the gateway under test comes from the cached layers above.
-                        sh '${COMPOSE} up --build --abort-on-container-exit --exit-code-from tests'
-                    }
-                    post {
-                        always { sh '${COMPOSE} down -v --remove-orphans || true' }
+                        script { ci.leakTests('telconova-router-ci') }
                     }
                 }
 

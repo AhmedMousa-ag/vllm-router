@@ -10,8 +10,6 @@ config.yaml. Each tier has exactly one deployment and no fallbacks, so a
 request routed to trusted can only ever reach the trusted vLLM.
 """
 
-import uuid
-
 import telconova_core as core
 from fastapi import HTTPException
 from litellm.exceptions import ModifyResponseException
@@ -89,7 +87,7 @@ def _mask_stream(chunks: list, counts: dict) -> None:
 class RoutingHook(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         client = _client(user_api_key_dict)
-        rid = core.request_id(data) or uuid.uuid4().hex
+        rid = core.request_id(data) or None  # the client's own ID; never made up here
         requested = str(data.get("model", ""))
 
         if call_type not in _CALL_TYPES:
@@ -106,8 +104,10 @@ class RoutingHook(CustomLogger):
             flagged = await guardrails.screen_request(data, rid, _recorder(data, client, rid, "input"))
         except guardrails.Blocked as refusal:
             # Becomes a normal 200 answer (finish_reason content_filter); no model is called.
-            set_headers({"x-request-id": rid.encode("ascii", "ignore").decode(),
-                         "x-telconova-guardrails": ",".join(data["metadata"][_GUARD_KEY])})
+            headers = {"x-telconova-guardrails": ",".join(data["metadata"][_GUARD_KEY])}
+            if rid:
+                headers["x-request-id"] = rid.encode("ascii", "ignore").decode()
+            set_headers(headers)
             raise ModifyResponseException(message=str(refusal), model="guardrail", request_data=data,
                                           guardrail_name="salary") from None
         if flagged:
@@ -137,7 +137,8 @@ class RoutingHook(CustomLogger):
         }
         metadata["tags"] = [*metadata.get("tags", []), f"tier:{decision.tier}", f"client:{client}"]
         # Propagate the request ID to vLLM so one ID traces UI -> gateway -> model.
-        data["extra_headers"] = {**(data.get("extra_headers") or {}), "X-Request-Id": rid}
+        if rid:
+            data["extra_headers"] = {**(data.get("extra_headers") or {}), "X-Request-Id": rid}
 
         ROUTING_DECISIONS.labels(client=client, requested=decision.requested,
                                  tier=decision.tier, reason=decision.reason).inc()
@@ -209,8 +210,9 @@ class RoutingHook(CustomLogger):
             headers.update({
                 "x-telconova-tier": route["tier"],
                 "x-telconova-route-reason": route["reason"],
-                "x-request-id": route["request_id"],
             })
+            if route["request_id"]:
+                headers["x-request-id"] = route["request_id"]
         return headers
 
 

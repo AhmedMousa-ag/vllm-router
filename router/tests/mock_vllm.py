@@ -9,6 +9,7 @@ GET  /_judged           -> recorded decision requests
 DELETE /_received       -> clear both records
 
 A user message "say: <text>" makes the model answer <text> without its "|" characters.
+A user message "call: <tool> <json arguments>" makes the model call that tool with those arguments.
 """
 
 import json
@@ -58,6 +59,15 @@ class Handler(BaseHTTPRequestHandler):
         said = str(body["messages"][-1].get("content") or "")
         answer = said.removeprefix("say: ").replace("|", "") if said.startswith("say: ") else f"answer from {NAME}"
         base = {"id": "chatcmpl-mock", "created": int(time.time()), "model": body.get("model", NAME)}
+        if said.startswith("call: "):
+            _, tool, arguments = said.split(" ", 2)
+            message = {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "call_mock", "type": "function", "function": {"name": tool, "arguments": arguments}}]}
+            return self._send(200, {
+                **base, "object": "chat.completion",
+                "choices": [{"index": 0, "finish_reason": "tool_calls", "message": message}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 4, "total_tokens": 9},
+            })
         if body.get("stream"):
             return self._stream(base, answer)
         self._send(200, {

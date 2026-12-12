@@ -19,6 +19,17 @@ void ruff(String path) {
     sh "docker run --rm -v \"\$PWD/${path}:/src:ro\" ghcr.io/astral-sh/ruff:0.17.6 check --no-cache --select E9,F /src"
 }
 
+// Leak tests: gateway and UI agent against mock vLLMs (no GPU). Each pipeline passes its own Compose project
+// name, so two pipelines can run them at the same time.
+void leakTests(String project) {
+    def compose = "docker compose -p ${project} -f router/tests/compose.yml"
+    try {
+        sh "${compose} up --build --abort-on-container-exit --exit-code-from tests"
+    } finally {
+        sh "${compose} down -v --remove-orphans || true"
+    }
+}
+
 // Streams the image into minikube's Docker. `minikube image load` keeps all of it in memory (over 1 GB).
 void loadImage(String image) {
     sh """

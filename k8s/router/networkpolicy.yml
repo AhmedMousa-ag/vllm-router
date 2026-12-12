@@ -1,19 +1,14 @@
+# The UI runs on the user's side, anywhere in the world, so the gateway accepts traffic from any address.
+# Access is controlled by the client API keys (router/telconova/auth.py), not by the network.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: ingress-from-ui-vllm-monitoring
+  name: allow-all
   namespace: router-telconova
 spec:
   podSelector: {}
-  policyTypes: [Ingress]
+  policyTypes: [Ingress, Egress]
   ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              name: ui-telconova
-        - namespaceSelector:
-            matchLabels:
-              name: vllm-telconova
-        - namespaceSelector:
-            matchLabels:
-              name: monitoring
+    - {}
+  egress:
+    - {}

@@ -1,4 +1,4 @@
-# Routing and guardrail leak tests without a GPU: the real gateway image in front of two mock vLLMs.
+# Leak tests without a GPU: the real gateway image in front of two mock vLLMs, and the UI's real agent in front of it.
 #   docker compose -f router/tests/compose.yml up --build --abort-on-container-exit --exit-code-from tests
 x-gateway: &gateway
   build: ..
@@ -47,13 +47,18 @@ services:
       external: { condition: service_healthy }
 
   tests:
-    build: { context: .., target: tests }
+    build:
+      context: ..
+      target: tests
+      additional_contexts: { ui: ../../ui }
     working_dir: /src
-    volumes: ["..:/src:ro"]
+    volumes: ["..:/src:ro", "../../ui:/ui:ro"]
     environment:
-      PYTHONPATH: /src:/opt/telconova   # this checkout, then the compiled telconova_core
+      PYTHONPATH: /src:/opt/telconova:/ui   # this checkout, the compiled telconova_core, the UI's agent
+      GATEWAY_BASE_URL: http://gateway:4000   # for the UI's agent
+      GATEWAY_API_KEY: test-key
       PYTHONDONTWRITEBYTECODE: "1"
-    command: python -m pytest -p no:cacheprovider -q tests/test_policy.py tests/test_guardrails.py tests/test_gateway.py
+    command: python -m pytest -p no:cacheprovider -q tests/test_policy.py tests/test_guardrails.py tests/test_gateway.py tests/test_session_customer.py
     depends_on:
       gateway: { condition: service_healthy }
       gateway-trusted-down: { condition: service_healthy }

@@ -217,3 +217,21 @@ def test_judge_down_keeps_the_request_away_from_external():
                       json={"model": "auto", "messages": [{"role": "user", "content": "what does roaming mean?"}]})
     assert r.status_code == 503, r.text
     assert received(EXTERNAL) == []
+
+
+def test_request_id_is_never_made_up():
+    r = requests.post(f"{GATEWAY}/v1/chat/completions", timeout=30, headers={"Authorization": f"Bearer {KEY}"},
+                      json={"model": "auto", "messages": [{"role": "user", "content": "what does roaming mean?"}]})
+    assert r.status_code == 200, r.text
+    assert "x-request-id" not in r.headers
+    for seen in (*received(EXTERNAL), *judged(TRUSTED)):
+        assert "x-request-id" not in seen["headers"]
+
+
+def test_metrics_need_a_key_on_the_public_port_only():
+    chat("auto")
+    assert requests.get(f"{GATEWAY}/metrics", timeout=10).status_code == 401
+    internal = requests.get(os.getenv("GATEWAY_METRICS_URL", "http://gateway:4001/metrics"), timeout=10)
+    assert internal.status_code == 200
+    for metric in ("telconova_routing_decisions_total{", "litellm_"):
+        assert metric in internal.text

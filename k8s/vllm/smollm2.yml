@@ -61,6 +61,8 @@ spec:
             - --max-num-batched-tokens=512
             - --enable-chunked-prefill # split long prompts so they don't stall running answers
             - --enable-prefix-caching # reuse the KV cache of repeated prompt starts (faster TTFT)
+            - --enable-log-requests # logs the X-Request-Id of each request, to trace it from the UI
+            - --max-log-len=0 # never log prompt or answer text, whatever the log level
             # Tools: same parser as qwen3, but SmolLM2's own chat template ignores tools,
             # so serve ours (ConfigMap made by init-minikube.sh from vllm/smollm2-chat-template.jinja).
             - --enable-auto-tool-choice

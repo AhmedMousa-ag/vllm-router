@@ -7,6 +7,7 @@ if [ ! -f /model/config.json ]; then
   echo "No checkpoint at /model: run quantize.sh and mount models/<name>-nvfp4 there." >&2
   exit 1
 fi
+# --enable-log-requests logs the X-Request-Id of each request; --max-log-len 0 keeps its text out of the logs.
 # exec so vLLM is PID 1 and gets SIGTERM directly. vLLM reads VLLM_API_KEY itself.
 exec vllm serve /model \
   --host "$HOST" \
@@ -18,6 +19,8 @@ exec vllm serve /model \
   --max-num-seqs "$MAX_NUM_SEQS" \
   --enable-chunked-prefill \
   --enable-prefix-caching \
+  --enable-log-requests \
+  --max-log-len 0 \
   ${KV_CACHE_MEMORY:+--kv-cache-memory "$KV_CACHE_MEMORY"} \
   ${MAX_NUM_BATCHED_TOKENS:+--max-num-batched-tokens "$MAX_NUM_BATCHED_TOKENS"} \
   ${TOOL_CALL_PARSER:+--enable-auto-tool-choice --tool-call-parser "$TOOL_CALL_PARSER"} \

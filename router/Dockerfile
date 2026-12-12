@@ -7,9 +7,10 @@ COPY core/src src
 RUN cargo build --release --locked \
     && install -D target/release/libtelconova_core.so /out/telconova_core.abi3.so
 
-# Used by tests/compose.yml only.
+# Used by tests/compose.yml only, which provides the `ui` build context (the tests run the UI's agent).
 FROM python:3.12-slim AS tests
-RUN pip install -q --root-user-action=ignore pytest requests
+COPY --from=ui requirements.txt /tmp/ui-requirements.txt
+RUN pip install -q --root-user-action=ignore pytest -r /tmp/ui-requirements.txt
 COPY --from=core /out /opt/telconova
 
 # Base image runs as non-root (65532) and keeps LiteLLM in /app.
@@ -21,5 +22,6 @@ COPY telconova /opt/telconova/telconova
 ENV PYTHONPATH=/opt/telconova \
     PYTHONUNBUFFERED=1
 
-EXPOSE 4000
+# 4000: API. 4001: metrics without a key, never publish it outside the cluster.
+EXPOSE 4000 4001
 CMD ["--config", "/opt/telconova/config.yaml", "--host", "0.0.0.0", "--port", "4000"]
