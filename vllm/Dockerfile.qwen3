@@ -13,9 +13,11 @@ ENV MODEL="Qwen/Qwen3-1.7B" \
     SERVED_NAME="qwen3-1.7b" \
     HOST="0.0.0.0" \
     PORT="8001" \
-    GPU_MEM_UTIL="0.45" \
-    MAX_MODEL_LEN="4096" \
-    MAX_NUM_SEQS="8" \
+    GPU_MEM_UTIL="0.53" \
+    KV_CACHE_MEMORY="212860928" \
+    MAX_MODEL_LEN="1792" \
+    MAX_NUM_SEQS="2" \
+    MAX_NUM_BATCHED_TOKENS="512" \
     TOOL_CALL_PARSER="hermes" \
     HF_HOME=/hf-cache
 

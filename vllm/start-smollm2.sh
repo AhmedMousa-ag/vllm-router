@@ -3,7 +3,7 @@
 # http://localhost:8002/v1 (model name "smollm2-1.7b"). Serves the quantize.sh
 # checkpoint models/smollm2-nvfp4, mounted read-only at /model.
 # Runs in the foreground: Ctrl-C stops and removes the container.
-# Optional overrides passed through if set: DTYPE, GPU_MEM_UTIL, MAX_MODEL_LEN,
+# Optional overrides passed through if set: DTYPE, GPU_MEM_UTIL, KV_CACHE_MEMORY (bytes), MAX_MODEL_LEN,
 # MAX_NUM_SEQS, HF_TOKEN, VLLM_API_KEY (default "EMPTY"). Defaults live in Dockerfile.smollm2.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -39,6 +39,7 @@ exec docker run --rm --name "$CONTAINER" \
   -v "$QUANT_DIR:/model:ro" \
   ${DTYPE:+-e DTYPE} \
   ${GPU_MEM_UTIL:+-e GPU_MEM_UTIL} \
+  ${KV_CACHE_MEMORY:+-e KV_CACHE_MEMORY} \
   ${MAX_MODEL_LEN:+-e MAX_MODEL_LEN} \
   ${MAX_NUM_SEQS:+-e MAX_NUM_SEQS} \
   ${HF_TOKEN:+-e HF_TOKEN} \

@@ -17,5 +17,7 @@ exec vllm serve /model \
   --max-model-len "$MAX_MODEL_LEN" \
   --max-num-seqs "$MAX_NUM_SEQS" \
   --enforce-eager \
+  ${KV_CACHE_MEMORY:+--kv-cache-memory "$KV_CACHE_MEMORY"} \
+  ${MAX_NUM_BATCHED_TOKENS:+--max-num-batched-tokens "$MAX_NUM_BATCHED_TOKENS"} \
   ${TOOL_CALL_PARSER:+--enable-auto-tool-choice --tool-call-parser "$TOOL_CALL_PARSER"} \
   ${CHAT_TEMPLATE:+--chat-template "$CHAT_TEMPLATE"}
