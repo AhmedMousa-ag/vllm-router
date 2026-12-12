@@ -2,7 +2,7 @@
 
 import os
 
-GATEWAY_BASE_URL = os.getenv("GATEWAY_BASE_URL", "http://localhost:8000")
+GATEWAY_BASE_URL = os.getenv("GATEWAY_BASE_URL", "http://localhost:4000")
 GATEWAY_OPENAI_URL = f"{GATEWAY_BASE_URL}/v1"
 HEALTH_ENDPOINT = f"{GATEWAY_BASE_URL}/health"
 GATEWAY_API_KEY = os.getenv("GATEWAY_API_KEY", "")
