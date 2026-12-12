@@ -11,6 +11,10 @@ spec:
     metadata:
       labels: { app: telconova-ui }
     spec:
+      # Look up full service names as they are (same reason as in k8s/router/gateway.yml).
+      dnsConfig:
+        options:
+          - { name: ndots, value: "1" }
       containers:
         - name: ui
           image: telconova-ui:latest

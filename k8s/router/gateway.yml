@@ -16,6 +16,11 @@ spec:
     metadata:
       labels: { app: litellm-gateway, component: gateway }
     spec:
+      # Look up full service names as they are. With the default (ndots:5) the search domains come
+      # first, and one that does not answer delays every call by 6 s: longer than the judge may take.
+      dnsConfig:
+        options:
+          - { name: ndots, value: "1" }
       containers:
         - name: gateway
           image: telconova-router:latest

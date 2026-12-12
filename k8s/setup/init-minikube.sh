@@ -72,6 +72,8 @@ kubectl create configmap smollm2-chat-template -n vllm-telconova \
 # servicemonitors/ needs the prometheus-operator CRDs: monitoring.sh applies it.
 find "$K8S_DIR" -name '*.yml' -not -path '*/servicemonitors/*' -print0 \
   | xargs -0 -n1 kubectl apply -f
+# The image tag is always :latest, so a rebuilt gateway only goes live with a restart.
+kubectl -n router-telconova rollout restart deployment/litellm-gateway
 
 echo ">> done"
 kubectl get pods -n ui-telconova
