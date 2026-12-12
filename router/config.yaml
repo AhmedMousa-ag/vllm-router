@@ -1,0 +1,39 @@
+# LiteLLM proxy config for the TelcoNova gateway.
+# Model names below are TIERS. Clients never use them directly: they ask for an
+# alias (auto / trusted / external) and telconova/routing.py rewrites it to a
+# tier. Real model names and vLLM URLs live only here, read from env vars.
+model_list:
+  - model_name: trusted            # Qwen3-1.7B: imagine it runs on TelcoNova's own servers
+    litellm_params:
+      model: hosted_vllm/qwen3-1.7b
+      api_base: os.environ/TRUSTED_API_BASE
+      api_key: os.environ/TRUSTED_API_KEY
+      # Qwen3 thinks by default; that is slow on a 1.7B model and leaks <think> text.
+      extra_body:
+        chat_template_kwargs: { enable_thinking: false }
+  - model_name: external           # SmolLM2-1.7B: imagine a third-party cloud model
+    litellm_params:
+      model: hosted_vllm/smollm2-1.7b
+      api_base: os.environ/EXTERNAL_API_BASE
+      api_key: os.environ/EXTERNAL_API_KEY
+
+router_settings:
+  # One deployment per tier and NO fallbacks of any kind: a trusted request
+  # must fail (503 from routing.py) rather than reach external.
+  num_retries: 1
+  timeout: 60
+  allowed_fails: 3
+  cooldown_time: 10
+
+litellm_settings:
+  callbacks:
+    - telconova.routing.routing_hook   # alias -> tier, routing logs + metrics
+    - prometheus                       # /metrics: requests, tokens, latency per model
+  drop_params: true
+  request_timeout: 60
+  # LiteLLM's own logs must never contain prompts or completions.
+  turn_off_message_logging: true
+  json_logs: true
+
+general_settings:
+  custom_auth: telconova.auth.user_api_key_auth   # one key per client (GATEWAY_CLIENT_KEYS)
