@@ -16,7 +16,8 @@ exec vllm serve /model \
   --gpu-memory-utilization "$GPU_MEM_UTIL" \
   --max-model-len "$MAX_MODEL_LEN" \
   --max-num-seqs "$MAX_NUM_SEQS" \
-  --enforce-eager \
+  --enable-chunked-prefill \
+  --enable-prefix-caching \
   ${KV_CACHE_MEMORY:+--kv-cache-memory "$KV_CACHE_MEMORY"} \
   ${MAX_NUM_BATCHED_TOKENS:+--max-num-batched-tokens "$MAX_NUM_BATCHED_TOKENS"} \
   ${TOOL_CALL_PARSER:+--enable-auto-tool-choice --tool-call-parser "$TOOL_CALL_PARSER"} \
