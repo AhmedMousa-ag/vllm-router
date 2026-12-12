@@ -6,7 +6,7 @@
 set -euo pipefail
 
 NAMESPACE="gpu-operator"
-VERSION=""   # empty = latest chart
+VERSION="v26.7.3"   # pinned chart version
 
 for bin in kubectl helm minikube; do
   command -v "$bin" >/dev/null 2>&1 || { echo "!! $bin is not installed" >&2; exit 1; }

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 NAMESPACE="monitoring"
-VERSION=""   # empty = latest chart
+VERSION="96.2.1"   # pinned chart version
 GRAFANA_USER="admin"
 GRAFANA_PASSWORD="admin"
 
