@@ -1,0 +1,16 @@
+# Scrapes the LiteLLM gateway's /metrics: LiteLLM's request/token/latency
+# metrics plus telconova_routing_decisions_total and friends.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: litellm-gateway
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [router-telconova]
+  selector:
+    matchLabels: { component: gateway }
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

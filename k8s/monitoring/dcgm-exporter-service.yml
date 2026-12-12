@@ -1,0 +1,15 @@
+# Exposes the Helm-installed DCGM exporter's /metrics outside the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dcgm-exporter-nodeport
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: dcgm-exporter
+  ports:
+    - name: metrics
+      port: 9400
+      targetPort: 9400
+      nodePort: 30400

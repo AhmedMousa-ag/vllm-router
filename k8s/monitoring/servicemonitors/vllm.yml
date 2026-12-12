@@ -1,0 +1,17 @@
+# Scrapes /metrics on every vLLM service (qwen3, smollm2).
+# Needs the prometheus-operator CRDs, so monitoring.sh applies this folder
+# after installing kube-prometheus-stack (init-minikube.sh skips it).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: vllm
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [vllm-telconova]
+  selector:
+    matchLabels: { component: vllm }
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
