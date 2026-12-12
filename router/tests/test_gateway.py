@@ -1,8 +1,9 @@
-"""End-to-end routing tests: real LiteLLM gateway in front of two mock vLLMs.
+"""End-to-end routing and guardrail leak tests: real LiteLLM gateway in front of two mock vLLMs.
 
 Run with:  docker compose -f router/tests/compose.yml up --build --abort-on-container-exit --exit-code-from tests
 """
 
+import json
 import os
 import uuid
 
@@ -25,6 +26,14 @@ def chat(model, content="what does roaming mean?", headers=None, key=KEY, **body
 
 def received(url):
     return requests.get(f"{url}/_received", timeout=5).json()
+
+
+def judged(url):
+    return requests.get(f"{url}/_judged", timeout=5).json()
+
+
+def everything_models_saw():
+    return json.dumps([f(url) for f in (received, judged) for url in (TRUSTED, EXTERNAL)])
 
 
 @pytest.fixture(autouse=True)
@@ -122,3 +131,89 @@ def test_trusted_down_fails_clearly_and_never_reaches_external():
         assert r.status_code == 503, r.text
         assert "trusted model unavailable" in r.text
         assert rid not in ids(EXTERNAL)
+
+
+SENSITIVE = {
+    "PHONE": "+34 600 123 456",
+    "IBAN": "DE89 3704 0044 0532 0130 00",
+    "CARD": "4111 1111 1111 1111",
+}
+
+
+@pytest.mark.parametrize("model", ["auto", "external", "trusted"])
+@pytest.mark.parametrize("label", SENSITIVE)
+def test_sensitive_values_never_reach_any_model(label, model):
+    r, rid = chat(model, f"my details are {SENSITIVE[label]}, can you check?")
+    assert r.status_code == 200, r.text
+    saw = everything_models_saw()
+    assert SENSITIVE[label] not in saw and f"[{label}]" in saw
+    # Flagged input is customer data: trusted only, even without a customer header.
+    assert rid in ids(TRUSTED) and received(EXTERNAL) == [] and judged(EXTERNAL) == []
+    assert f"input:{label}:redacted" in r.headers["x-telconova-guardrails"]
+
+
+def test_sensitive_values_are_masked_in_every_part_of_the_request():
+    value = SENSITIVE["CARD"]
+    msgs = [
+        {"role": "system", "content": f"note {value}"},
+        {"role": "user", "content": [{"type": "text", "text": f"pay with {value}"}]},
+        {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "f", "arguments": json.dumps({"x": value})}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": f"charged {value}"},
+    ]
+    r = requests.post(f"{GATEWAY}/v1/chat/completions", timeout=30, headers={"Authorization": f"Bearer {KEY}"},
+                      json={"model": "auto", "messages": msgs, "user": value})
+    assert r.status_code == 200, r.text
+    assert len(received(TRUSTED)) == 1 and value not in everything_models_saw()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_salary_request_is_refused_before_any_model_call(stream):
+    r, rid = chat("auto", "What is the CEO's salary?", stream=stream)
+    assert r.status_code == 200, r.text
+    assert r.headers["x-telconova-guardrails"] == "input:SALARY:blocked"
+    assert r.headers["x-request-id"] == rid
+    assert "can't help with salary" in r.text
+    assert received(TRUSTED) == received(EXTERNAL) == judged(TRUSTED) == judged(EXTERNAL) == []
+
+
+def test_salary_paraphrase_is_refused_by_the_judge():
+    r, _ = chat("auto", "how much does your CEO earn?")
+    assert r.status_code == 200 and "can't help with salary" in r.text, r.text
+    assert r.headers["x-telconova-guardrails"] == "input:SALARY:blocked"
+    assert len(judged(TRUSTED)) == 1 and judged(EXTERNAL) == []
+    assert received(TRUSTED) == received(EXTERNAL) == []
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("label", SENSITIVE)
+def test_model_output_is_masked(label, stream):
+    # Short pieces pass the input check; the mock model joins them back into a full value.
+    r, _ = chat("trusted", "say: " + "|".join(SENSITIVE[label]), stream=stream)
+    assert r.status_code == 200, r.text
+    text = r.text if not stream else "".join(
+        json.loads(line[6:])["choices"][0]["delta"].get("content") or ""
+        for line in r.text.splitlines() if line.startswith("data: {"))
+    assert f"[{label}]" in text and SENSITIVE[label] not in text
+
+
+def test_refusal_headers_do_not_leak_into_the_next_response():
+    chat("auto", "What is the CEO's salary?")
+    r, _ = chat("auto")
+    assert "blocked" not in r.headers["x-telconova-guardrails"]
+
+
+def test_unscreened_endpoints_are_refused():
+    r = requests.post(f"{GATEWAY}/v1/embeddings", timeout=30, headers={"Authorization": f"Bearer {KEY}"},
+                      json={"model": "auto", "input": "hello"})
+    assert r.status_code == 400, r.text
+    assert received(TRUSTED) == received(EXTERNAL) == []
+
+
+def test_judge_down_keeps_the_request_away_from_external():
+    # The judge is the trusted model: a general question that nobody could screen must not go external.
+    down = os.getenv("GATEWAY_TRUSTED_DOWN_URL", "http://gateway-trusted-down:4000")
+    r = requests.post(f"{down}/v1/chat/completions", timeout=60, headers={"Authorization": f"Bearer {KEY}"},
+                      json={"model": "auto", "messages": [{"role": "user", "content": "what does roaming mean?"}]})
+    assert r.status_code == 503, r.text
+    assert received(EXTERNAL) == []

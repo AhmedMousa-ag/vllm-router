@@ -1,14 +1,47 @@
-# Gateway (routing layer)
+# Gateway (guardrails and routing)
 
-LiteLLM proxy (`ghcr.io/berriai/litellm:v1.113.2`) plus two small extensions:
+LiteLLM proxy (`ghcr.io/berriai/litellm:v1.113.2`) plus our hook. The guardrail and routing rules are written in Rust
+and loaded into LiteLLM's Python process as a normal module (PyO3):
 
 | File | Role |
 |---|---|
 | `config.yaml` | Two tiers, one vLLM each: `trusted` = Qwen3-1.7B, `external` = SmolLM2-1.7B. No fallbacks. |
-| `telconova/policy.py` | Pure routing rules (alias + signals -> tier, reason). Unit-tested. |
-| `telconova/routing.py` | LiteLLM hook: applies the policy, logs every decision, maps a trusted outage to 503. |
+| `core/` (Rust, module `telconova_core`) | All the rules: redaction, salary words, the judge's question and scoring, alias + signals -> tier and reason. |
+| `telconova/guardrails.py` | Runs the guardrails in order and makes the HTTP call to the judge (decision model). |
+| `telconova/routing.py` | LiteLLM hook: runs the guardrails, then the policy; masks responses; logs every decision, maps a trusted outage to 503. |
 | `telconova/auth.py` | One API key per client (`GATEWAY_CLIENT_KEYS`), no database. |
 | `telconova/obs.py` | JSON logs + Prometheus counters. |
+
+Python keeps what must use LiteLLM's own objects: the hook, auth, metrics and response headers. The module is built for
+Python's stable ABI, so a LiteLLM image with a newer Python needs no code change. `docker build` compiles it; no Rust
+is needed on the machine. Its regex engine runs in linear time, so no input can make a guardrail hang, and requests
+nested more than 200 levels deep are refused.
+
+## Guardrails
+
+They run inside the routing hook, before any routing decision, in this order:
+
+1. **Redact.** Phone numbers, IBANs and cards become `[PHONE]`, `[IBAN]` and `[CARD]` in every part of the request
+   (all messages, tool calls, tool results). The request is also flagged, so it goes to trusted only.
+2. **Block by rule.** A user message with a salary word (salary, payroll, wages, sueldo, راتب, ...) is refused before any model call.
+3. **Block by judge.** Paraphrases such as "what does the CEO earn?" are caught by a decision model, on the masked text.
+4. **Output.** Responses are masked the same way. Streams are held back until complete, because a value can span chunks.
+
+A refusal is a normal 200 answer with a polite message and `finish_reason: content_filter`.
+
+**The judge** is the trusted vLLM we already run (Qwen3-1.7B), through its decisions API `/v1/systemone`. It returns
+probabilities, not text, so there is nothing to parse. It is never SmolLM2: that is the external tier, and the judge reads
+customer messages. A small model favours some answer positions, so the gateway asks with three option orders in one
+request and averages them. If the judge is down or slow, the request counts as flagged: trusted only, never external.
+
+Settings (optional): `GUARDRAIL_JUDGE_THRESHOLD` (0.5), `GUARDRAIL_JUDGE_TIMEOUT` (5 seconds), `GUARDRAIL_JUDGE_MODEL`.
+
+Known limits:
+- A paraphrased salary request does reach the trusted model, as the judge's input. Only requests with a salary word are refused with no model call at all.
+- The rule also refuses harmless uses of those words ("can I pay when my salary arrives?").
+- Numbers written as words, split over several messages, or shorter than 8 digits are not masked. Other runs of 9 or more digits are masked, even if they are not phone numbers.
+- Streaming clients get the whole answer at once.
+- Only `/v1/chat/completions` and `/v1/completions` are served; other endpoints are refused because their content is not screened.
 
 ## Routing rules
 
@@ -18,14 +51,14 @@ Clients send `model` = `auto`, `trusted` or `external`. Real model names are rej
 |---|---|
 | `customer_context` | `x-customer-id` request header (the logged-in customer) |
 | `tool_results` | a `tool` message or an assistant `tool_calls` message in the conversation |
-| `guardrail_flagged` | `metadata.guardrail_flagged`, set by the guardrail hook |
+| `guardrail_flagged` | the guardrails masked something, or the judge did not answer |
 
 - Customer data → **trusted**, whatever the alias (`external` is overridden, reason `external_denied_customer_data:...`).
 - No customer data: `auto` → external, `trusted` → trusted, `external` → external.
 - Trusted down → `503 trusted model unavailable ...` with the request ID. External is never tried: the config has no fallbacks, and the hook strips `fallbacks`, `api_base` and similar fields that clients send.
 - If reading the signals raises an error, the request goes to trusted.
 
-Responses carry `x-telconova-tier`, `x-telconova-route-reason` and `x-request-id`. LiteLLM's `x-litellm-model-name` / `x-litellm-model-api-base` are masked.
+Responses carry `x-telconova-tier`, `x-telconova-route-reason`, `x-telconova-guardrails` (for example `input:PHONE:redacted`) and `x-request-id`. LiteLLM's `x-litellm-model-name` / `x-litellm-model-api-base` are masked.
 
 ## Request ID and logs
 
@@ -36,12 +69,13 @@ The client sends `x-request-id` (the gateway makes one up if it is missing). The
  "tier": "trusted", "reason": "customer_data:customer_context", "signals": ["customer_context"]}
 ```
 
-Other events: `routing_rejected`, `auth_rejected`, `model_call_failed`. Logs never contain customer values or prompts (`turn_off_message_logging: true`).
+Guardrails log `guardrail_decision` (stage, type, action, request ID, never the value). Other events: `routing_rejected`, `auth_rejected`, `model_call_failed`. Logs never contain customer values or prompts (`turn_off_message_logging: true`).
 
 ## Metrics (`GET /metrics`)
 
 These are LiteLLM's own metrics (requests, tokens and latency per model, by key alias), plus:
 `telconova_routing_decisions_total{client,requested,tier,reason}`,
+`telconova_guardrail_decisions_total{client,stage,type,action}`,
 `telconova_gateway_rejections_total{client,reason}` and `telconova_tier_errors_total{client,tier,error}`.
 Prometheus scrapes them through `k8s/monitoring/servicemonitors/gateway.yml`.
 
@@ -77,3 +111,14 @@ What the tests cover:
 - Clients cannot inject fallbacks or an `api_base`.
 - The request ID reaches the model.
 - Responses never reveal the real model or its URL.
+- Phones, IBANs and cards never reach any model unmasked, and are masked in answers, streamed or not.
+- A salary request is refused with no model call; a paraphrase is refused by the judge.
+
+The mock judge only recognises the word "earn". To measure the real one, with a port-forward to vLLM:
+
+```bash
+kubectl -n vllm-telconova port-forward svc/vllm-qwen3 8001:8001 &
+docker run --rm --network host --entrypoint python -v "$PWD/router:/src:ro" -e PYTHONPATH=/src:/opt/telconova \
+  -e TRUSTED_API_BASE=http://localhost:8001/v1 -e TRUSTED_API_KEY=<vllm api key> \
+  telconova-router /src/tests/judge_eval.py
+```

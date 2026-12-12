@@ -2,8 +2,7 @@
 
 import pytest
 
-from telconova import policy
-from telconova.policy import EXTERNAL, TRUSTED, Signals, decide, detect_signals
+from telconova_core import EXTERNAL, GUARDRAIL_FLAG, TRUSTED, Signals, UnknownAlias, decide, detect_signals
 
 CUSTOMER = Signals(customer_context=True)
 TOOLS = Signals(tool_results=True)
@@ -35,7 +34,7 @@ def test_external_request_with_customer_data_is_overridden_and_says_why():
 
 @pytest.mark.parametrize("model", ["qwen3-1.7b", "smollm2-1.7b", "hosted_vllm/qwen3-1.7b", "", "gpt-4"])
 def test_real_model_names_and_unknown_aliases_are_rejected(model):
-    with pytest.raises(policy.UnknownAlias):
+    with pytest.raises(UnknownAlias):
         decide(model, NONE)
 
 
@@ -58,7 +57,7 @@ def test_detects_tool_results_and_tool_calls():
 
 
 def test_detects_guardrail_flag():
-    assert detect_signals(_data(metadata={policy.GUARDRAIL_FLAG: True})).guardrail_flagged
+    assert detect_signals(_data(metadata={GUARDRAIL_FLAG: True})).guardrail_flagged
 
 
 def test_plain_question_has_no_signals():

@@ -1,6 +1,6 @@
 # LiteLLM proxy config for the TelcoNova gateway.
 # Model names below are TIERS. Clients never use them directly: they ask for an
-# alias (auto / trusted / external) and telconova/routing.py rewrites it to a
+# alias (auto / trusted / external) and telconova/routing.py (rules in core/) rewrites it to a
 # tier. Real model names and vLLM URLs live only here, read from env vars.
 model_list:
   - model_name: trusted            # Qwen3-1.7B: imagine it runs on TelcoNova's own servers

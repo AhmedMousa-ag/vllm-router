@@ -33,6 +33,11 @@ TIER_ERRORS = Counter(
     "Model calls that failed, by tier",
     ["client", "tier", "error"],
 )
+GUARDRAIL_DECISIONS = Counter(
+    "telconova_guardrail_decisions_total",
+    "Guardrail decisions: redactions, blocks and judge results",
+    ["client", "stage", "type", "action"],
+)
 
 
 def log_event(event: str, **fields) -> None:

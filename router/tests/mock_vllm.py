@@ -4,7 +4,11 @@ receives so tests can assert what reached which model.
 GET  /health            -> 200
 POST /v1/chat/completions -> canned answer, request recorded
 GET  /_received         -> recorded requests (JSON list)
-DELETE /_received       -> clear the record
+POST /v1/systemone      -> decisions API: "salary" if the text contains "earn", recorded separately
+GET  /_judged           -> recorded decision requests
+DELETE /_received       -> clear both records
+
+A user message "say: <text>" makes the model answer <text> without its "|" characters.
 """
 
 import json
@@ -14,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 NAME = os.getenv("MOCK_MODEL_NAME", "mock")
 RECEIVED: list[dict] = []
+JUDGED: list[dict] = []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -30,24 +35,50 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         if self.path == "/_received":
             return self._send(200, RECEIVED)
+        if self.path == "/_judged":
+            return self._send(200, JUDGED)
         if self.path == "/v1/models":
             return self._send(200, {"object": "list", "data": [{"id": NAME, "object": "model"}]})
         self._send(404, {"error": "not found"})
 
     def do_DELETE(self):
         RECEIVED.clear()
+        JUDGED.clear()
         self._send(200, {"ok": True})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        RECEIVED.append({"headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
+        record = {"headers": {k.lower(): v for k, v in self.headers.items()}, "body": body}
+        if self.path == "/v1/systemone":
+            JUDGED.append(record)
+            p = 0.9 if "earn" in body["state"] else 0.1
+            return self._send(200, {"answers": {
+                k: {"type": "choice", "probabilities": {"someones_salary": p}} for k in body["questions"]}})
+        RECEIVED.append(record)
+        said = str(body["messages"][-1].get("content") or "")
+        answer = said.removeprefix("say: ").replace("|", "") if said.startswith("say: ") else f"answer from {NAME}"
+        base = {"id": "chatcmpl-mock", "created": int(time.time()), "model": body.get("model", NAME)}
+        if body.get("stream"):
+            return self._stream(base, answer)
         self._send(200, {
-            "id": "chatcmpl-mock", "object": "chat.completion", "created": int(time.time()),
-            "model": body.get("model", NAME),
+            **base, "object": "chat.completion",
             "choices": [{"index": 0, "finish_reason": "stop",
-                         "message": {"role": "assistant", "content": f"answer from {NAME}"}}],
+                         "message": {"role": "assistant", "content": answer}}],
             "usage": {"prompt_tokens": 5, "completion_tokens": 4, "total_tokens": 9},
         })
+
+    def _stream(self, base: dict, answer: str) -> None:
+        """Three characters per chunk, so values are split across chunks."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        pieces = [answer[i:i + 3] for i in range(0, len(answer), 3)]
+        for i, piece in enumerate([*pieces, None]):
+            delta = {} if piece is None else {"content": piece, **({"role": "assistant"} if i == 0 else {})}
+            chunk = {**base, "object": "chat.completion.chunk",
+                     "choices": [{"index": 0, "delta": delta, "finish_reason": "stop" if piece is None else None}]}
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
 
     def log_message(self, *args):
         pass

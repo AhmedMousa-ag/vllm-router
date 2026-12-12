@@ -1,4 +1,4 @@
-# Routing tests without a GPU: the real gateway image in front of two mock vLLMs.
+# Routing and guardrail leak tests without a GPU: the real gateway image in front of two mock vLLMs.
 #   docker compose -f router/tests/compose.yml up --build --abort-on-container-exit --exit-code-from tests
 x-gateway: &gateway
   build: ..
@@ -47,15 +47,13 @@ services:
       external: { condition: service_healthy }
 
   tests:
-    image: python:3.12-slim
+    build: { context: .., target: tests }
     working_dir: /src
     volumes: ["..:/src:ro"]
     environment:
-      PYTHONPATH: /src
+      PYTHONPATH: /src:/opt/telconova   # this checkout, then the compiled telconova_core
       PYTHONDONTWRITEBYTECODE: "1"
-    command: >
-      sh -c "pip install -q --root-user-action=ignore pytest requests prometheus_client &&
-             python -m pytest -p no:cacheprovider -q tests/test_policy.py tests/test_gateway.py"
+    command: python -m pytest -p no:cacheprovider -q tests/test_policy.py tests/test_guardrails.py tests/test_gateway.py
     depends_on:
       gateway: { condition: service_healthy }
       gateway-trusted-down: { condition: service_healthy }
