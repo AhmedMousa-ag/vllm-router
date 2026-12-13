@@ -57,8 +57,6 @@ async def log_chat(
         rid,
         outcome=outcome,
         status=status,
-        **{
-            k: route[k] for k in ("client", "requested", "tier", "reason") if k in route
-        },
+        **{k: route[k] for k in ("client", "tier", "reason") if k in route},
         guardrails=metadata.get(GUARD_KEY, []),
     )

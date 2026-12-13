@@ -1,16 +1,14 @@
-//! Routing policy: which tier a request may reach.
+//! Routing policy: which tier a request goes to. The gateway alone decides; the
+//! `model` a client sends is ignored.
 //!
-//! Clients ask for an alias, never a real model:
-//!   auto     -> the gateway picks: trusted if the request carries customer data, else external
-//!   trusted  -> always trusted
-//!   external -> external, unless the request carries customer data (then trusted)
+//!   customer data -> trusted
+//!   otherwise     -> external
 //!
-//! Customer data = the logged-in customer (x-customer-id header), tool results in
-//! the conversation, or input the guardrails flagged. Such requests go to trusted
-//! only; if trusted is down they fail, they are never re-routed to external.
+//! Customer data = tool results in the conversation, input the guardrails flagged,
+//! or a request ID already pinned to trusted. Such requests go to trusted only; if
+//! trusted is down they fail, they are never re-routed to external. A bug while
+//! reading the request also counts as customer data.
 
-use pyo3::create_exception;
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -18,9 +16,7 @@ use crate::{get_truthy, to_text};
 
 pub const TRUSTED: &str = "trusted";
 pub const EXTERNAL: &str = "external";
-const AUTO: &str = "auto";
 
-const CUSTOMER_HEADER: &str = "x-customer-id";
 const REQUEST_ID_HEADER: &str = "x-request-id";
 /// Set in request metadata by routing.py when the guardrails flag the input.
 pub const GUARDRAIL_FLAG: &str = "guardrail_flagged";
@@ -38,39 +34,47 @@ const FORBIDDEN_CLIENT_PARAMS: [&str; 8] = [
     "mock_response",
 ];
 
-create_exception!(telconova_core, UnknownAlias, PyValueError);
-
 /// Signs that a request carries customer data.
 #[pyclass(frozen, get_all, eq, from_py_object)]
 #[derive(Clone, Copy, PartialEq)]
 pub struct Signals {
-    customer_context: bool,
     tool_results: bool,
     guardrail_flagged: bool,
+    /// An earlier call with the same request ID carried customer data.
+    pinned: bool,
+    /// Reading the request failed: fail closed.
+    detection_failed: bool,
 }
 
 #[pymethods]
 impl Signals {
     #[new]
-    #[pyo3(signature = (customer_context=false, tool_results=false, guardrail_flagged=false))]
-    fn new(customer_context: bool, tool_results: bool, guardrail_flagged: bool) -> Self {
+    #[pyo3(signature = (tool_results=false, guardrail_flagged=false, pinned=false, detection_failed=false))]
+    fn new(
+        tool_results: bool,
+        guardrail_flagged: bool,
+        pinned: bool,
+        detection_failed: bool,
+    ) -> Self {
         Self {
-            customer_context,
             tool_results,
             guardrail_flagged,
+            pinned,
+            detection_failed,
         }
     }
 
     #[getter]
     fn customer_data(&self) -> bool {
-        self.customer_context || self.tool_results || self.guardrail_flagged
+        !self.names().is_empty()
     }
 
     fn names(&self) -> Vec<&'static str> {
         [
-            (self.customer_context, "customer_context"),
             (self.tool_results, "tool_results"),
             (self.guardrail_flagged, "guardrail_flagged"),
+            (self.pinned, "pinned"),
+            (self.detection_failed, "detection_failed"),
         ]
         .into_iter()
         .filter_map(|(set, name)| set.then_some(name))
@@ -80,7 +84,6 @@ impl Signals {
 
 #[pyclass(frozen, get_all)]
 pub struct Decision {
-    requested: String,
     tier: &'static str,
     reason: String,
     signals: Signals,
@@ -127,45 +130,29 @@ pub fn detect_signals(data: &Bound<'_, PyAny>) -> PyResult<Signals> {
         None => false,
     };
     Ok(Signals {
-        customer_context: !header(data, CUSTOMER_HEADER)?.is_empty(),
         tool_results,
         guardrail_flagged,
+        pinned: false,
+        detection_failed: false,
     })
 }
 
-/// Picks the tier. Raises UnknownAlias for anything that is not auto, trusted or external.
+/// Picks the tier from the signals alone.
 #[pyfunction]
-pub fn decide(requested: &Bound<'_, PyAny>, signals: Signals) -> PyResult<Decision> {
-    let requested = to_text(requested)?;
-    let alias = requested.trim().to_lowercase();
-    if ![AUTO, EXTERNAL, TRUSTED].contains(&alias.as_str()) {
-        return Err(UnknownAlias::new_err(format!(
-            "unknown model alias '{requested}'; use one of auto, external, trusted"
-        )));
-    }
+pub fn decide(signals: Signals) -> Decision {
     let (tier, reason) = if signals.customer_data() {
-        let denied = if alias == EXTERNAL {
-            "external_denied_"
-        } else {
-            ""
-        };
         (
             TRUSTED,
-            format!("{denied}customer_data:{}", signals.names().join("+")),
+            format!("customer_data:{}", signals.names().join("+")),
         )
-    } else if alias == TRUSTED {
-        (TRUSTED, "client_requested_trusted".to_owned())
-    } else if alias == EXTERNAL {
-        (EXTERNAL, "client_requested_external".to_owned())
     } else {
         (EXTERNAL, "no_customer_data".to_owned())
     };
-    Ok(Decision {
-        requested: alias,
+    Decision {
         tier,
         reason,
         signals,
-    })
+    }
 }
 
 /// Removes the forbidden parameters from the request and returns the names of those it had.

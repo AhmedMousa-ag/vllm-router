@@ -11,8 +11,8 @@ from agents.tools import TOOLS
 from config.logs import log_event
 from config.prompts import CHAT_PROMPT
 from config.settings import (
-    AGENT_MODEL_ALIAS,
     GATEWAY_API_KEY,
+    GATEWAY_MODEL,
     GATEWAY_OPENAI_URL,
     LLM_TEMPERATURE,
     REQUEST_TIMEOUT_SECONDS,
@@ -20,12 +20,11 @@ from config.settings import (
 
 
 def _agent(customer_id: str, request_id: str, chat_id: str):
-    # The gateway routes on these headers: x-customer-id marks the request as
-    # carrying customer data (trusted tier only); x-request-id traces one
-    # message through UI -> gateway -> vLLM; x-chat-id groups a conversation's
-    # requests into one file of the gateway's chat log.
+    # x-customer-id identifies the logged-in customer (not used for routing);
+    # x-request-id traces one message through UI -> gateway -> vLLM; x-chat-id
+    # groups a conversation's requests into one file of the gateway's chat log.
     llm = ChatOpenAI(
-        model=AGENT_MODEL_ALIAS,
+        model=GATEWAY_MODEL,
         base_url=GATEWAY_OPENAI_URL,
         api_key=GATEWAY_API_KEY or "missing",
         timeout=REQUEST_TIMEOUT_SECONDS,

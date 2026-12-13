@@ -1,6 +1,6 @@
 """Structured JSON logs and Prometheus counters for gateway decisions.
 
-Logs never carry raw customer values: only flags, aliases, tiers and reasons.
+Logs never carry raw customer values: only flags, tiers and reasons.
 """
 
 import json
@@ -23,7 +23,7 @@ if not _logger.handlers:
 ROUTING_DECISIONS = Counter(
     "telconova_routing_decisions_total",
     "Routing decisions taken by the gateway",
-    ["client", "requested", "tier", "reason"],
+    ["client", "tier", "reason"],
 )
 REJECTIONS = Counter(
     "telconova_gateway_rejections_total",

@@ -129,21 +129,13 @@ async def pin_to_trusted(cache, rid: str | None, decision) -> None:
 
 
 def detect_signals(data: dict):
-    """5. What in the request affects routing. Fails closed: a parsing bug means customer context."""
+    """5. What in the request affects routing. Fails closed: a parsing bug means customer data."""
     try:
         signals = core.detect_signals(data)
     except Exception:  # noqa: BLE001 - never let a parsing bug open the external path
-        signals = core.Signals(customer_context=True)
+        signals = core.Signals(detection_failed=True)
     chatlog.step(data, "signals", found=signals.names())
     return signals
-
-
-async def decide(data: dict, client: str, rid: str | None, requested: str, signals):
-    """6. Maps the alias and signals to a tier; an unknown alias is a 400."""
-    try:
-        return core.decide(requested, signals)
-    except core.UnknownAlias as e:
-        await _reject(data, rid, client, "unknown_alias", str(e), requested=requested)
 
 
 def apply_route(data: dict, decision, client: str, rid: str | None) -> None:
@@ -153,7 +145,6 @@ def apply_route(data: dict, decision, client: str, rid: str | None) -> None:
     metadata[META_KEY] = {
         "request_id": rid,
         "client": client,
-        "requested": decision.requested,
         "tier": decision.tier,
         "reason": decision.reason,
     }
@@ -176,7 +167,6 @@ def record_route(
     """8. Metrics, structured log and chat-log steps for the decision."""
     ROUTING_DECISIONS.labels(
         client=client,
-        requested=decision.requested,
         tier=decision.tier,
         reason=decision.reason,
     ).inc()
@@ -185,7 +175,6 @@ def record_route(
         request_id=rid,
         client=client,
         call_type=call_type,
-        requested=decision.requested,
         tier=decision.tier,
         reason=decision.reason,
         signals=decision.signals.names(),
@@ -194,7 +183,6 @@ def record_route(
     chatlog.step(
         data,
         "routed",
-        requested=decision.requested,
         tier=decision.tier,
         reason=decision.reason,
     )

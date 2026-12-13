@@ -8,8 +8,9 @@ HEALTH_ENDPOINT = f"{GATEWAY_BASE_URL}/health"
 GATEWAY_API_KEY = os.getenv("GATEWAY_API_KEY", "")
 REQUEST_TIMEOUT_SECONDS = int(os.getenv("REQUEST_TIMEOUT_SECONDS", "30"))
 
-# Model alias exposed by the gateway (never a real model name).
-AGENT_MODEL_ALIAS = os.getenv("AGENT_MODEL_ALIAS", "trusted")
+# The OpenAI API needs a `model`, but the gateway alone picks the model and
+# ignores this value.
+GATEWAY_MODEL = "telconova"
 
 APP_TITLE = "TelcoNova Assistant"
 GRAFANA_URL = os.getenv("GRAFANA_URL", "http://localhost:3000")

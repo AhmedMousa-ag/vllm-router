@@ -6,7 +6,7 @@ and loaded into LiteLLM's Python process as a normal module (PyO3):
 | File | Role |
 |---|---|
 | `config.yaml` | Two tiers, one vLLM each: `trusted` = Qwen3-1.7B, `external` = SmolLM2-1.7B. No fallbacks. |
-| `core/` (Rust, module `telconova_core`) | All the rules: redaction, salary words, alias + signals -> tier and reason. |
+| `core/` (Rust, module `telconova_core`) | All the rules: redaction, salary words, signals -> tier and reason. |
 | `core/src/countries/` | One folder per Arab country: `mod.rs` has what differs there, `cases.json` the sample messages to test. |
 | `telconova/guardrails.py` | Runs the guardrails in order (rules only, no network call). |
 | `telconova/routing.py` | LiteLLM hook: runs the guardrails, then the policy; masks responses; logs every decision, maps a trusted outage to 503. |
@@ -60,18 +60,19 @@ Known limits:
 
 ## Routing rules
 
-Clients send `model` = `auto`, `trusted` or `external`. Real model names are rejected (400).
+The gateway alone picks the model. Whatever `model` a client sends is ignored and overwritten with a tier; the
+`x-customer-id` header is not looked at either.
 
 | Signal (any of them = customer data) | Where it comes from |
 |---|---|
-| `customer_context` | `x-customer-id` request header (the logged-in customer) |
 | `tool_results` | a `tool` message or an assistant `tool_calls` message in the conversation |
 | `guardrail_flagged` | the guardrails masked something |
+| `pinned` | an earlier call with the same `x-request-id` carried customer data |
+| `detection_failed` | reading the request raised an error (fail closed) |
 
-- Customer data → **trusted**, whatever the alias (`external` is overridden, reason `external_denied_customer_data:...`).
-- No customer data: `auto` → external, `trusted` → trusted, `external` → external.
+- Customer data → **trusted** (reason `customer_data:<signals>`).
+- No customer data → **external** (reason `no_customer_data`).
 - Trusted down → `503 trusted model unavailable ...` with the request ID. External is never tried: the config has no fallbacks, and the hook strips `fallbacks`, `api_base` and similar fields that clients send.
-- If reading the signals raises an error, the request goes to trusted.
 
 Responses carry `x-telconova-tier`, `x-telconova-route-reason`, `x-telconova-guardrails` (for example `input:PHONE:redacted`) and `x-request-id`. LiteLLM's `x-litellm-model-name` / `x-litellm-model-api-base` are masked.
 
@@ -80,8 +81,8 @@ Responses carry `x-telconova-tier`, `x-telconova-route-reason`, `x-telconova-gua
 The client sends `x-request-id` and the gateway forwards it to vLLM as `X-Request-Id`. The gateway never makes one up: without the header, `request_id` is `null` in its logs. There is one JSON line per decision, for example:
 
 ```json
-{"event": "routing_decision", "request_id": "...", "client": "chat-ui", "requested": "auto",
- "tier": "trusted", "reason": "customer_data:customer_context", "signals": ["customer_context"]}
+{"event": "routing_decision", "request_id": "...", "client": "chat-ui",
+ "tier": "trusted", "reason": "customer_data:tool_results", "signals": ["tool_results"]}
 ```
 
 Guardrails log `guardrail_decision` (stage, type, action, request ID, never the value). Other events: `routing_rejected`, `auth_rejected`, `model_call_failed`. These stdout logs never contain customer values or prompts (`turn_off_message_logging: true`); the chat logs below do hold the masked messages.
@@ -101,8 +102,8 @@ Each file lists the chat's requests in order. Each request has a summary (`outco
 | `params_checked` | parameters removed (fallbacks, `api_base`, ...) |
 | `guardrail` | one per decision: type, action and what decided it (`by: rule`) |
 | `input_screened` | the messages after redaction, and whether the input was flagged |
-| `signals` | what routing found (`customer_context`, `tool_results`, `guardrail_flagged`) |
-| `routed` | requested alias, tier and reason |
+| `signals` | what routing found (`tool_results`, `guardrail_flagged`, `pinned`, `detection_failed`) |
+| `routed` | tier and reason |
 | `sent_to_model` | the messages and parameters sent to the model |
 | `model_answered` | the model's answer **before output masking** |
 | `output_screened` | what output masking replaced |
@@ -133,7 +134,7 @@ Prometheus reads them without a key on port 4001, which only exists inside the c
 `/metrics` needs a client key, because the metrics name the real models.
 
 These are LiteLLM's own metrics (requests, tokens and latency per model, by key alias), plus:
-`telconova_routing_decisions_total{client,requested,tier,reason}`,
+`telconova_routing_decisions_total{client,tier,reason}`,
 `telconova_guardrail_decisions_total{client,stage,type,action}`,
 `telconova_gateway_rejections_total{client,reason}` and `telconova_tier_errors_total{client,tier,error}`.
 Prometheus scrapes them through `k8s/monitoring/servicemonitors/gateway.yml`.
@@ -164,13 +165,14 @@ docker compose -f router/tests/compose.yml down -v
 ```
 
 `tests/test_leaks.py` has one helper, `chat(prompt, model=..., customer_id=..., chat_id=..., **params)`, that sends a
-prompt the way the chat UI does: an OpenAI chat completion with the UI's system prompt, model alias and headers. Any
+prompt the way the chat UI does: an OpenAI chat completion with the UI's system prompt, `model` and headers. Any
 other chat-completions parameter the gateway takes (`stream`, `temperature`, `max_tokens`, `tools`, ...) passes through.
 `chat(..., base_url=TRUSTED_DOWN_URL)` sends to a second gateway, `gateway-trusted-down`, whose trusted model is
 unreachable. The tests cover R7:
 
 - a phone number, an IBAN and a card number (one case each) reach no model, answer or log step after `received` unmasked;
-- customer data goes to trusted only, for `auto`, `trusted` and `external`, and with trusted down the gateway answers
+- the `model` a client sends changes nothing: a question without customer data goes to external, customer data
+  goes to trusted only, and with trusted down the gateway answers
   503 and calls nothing else;
 - a salary request (streamed or not) is refused with no model call (four phrasings, English, Arabic and Spanish), and logged as `blocked`;
 - the UI's real LangGraph agent, with a mock model that asks each customer tool for another customer, still gets the

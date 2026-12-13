@@ -22,7 +22,7 @@ from langchain_openai import ChatOpenAI
 
 from agents import graph, tools
 from config.prompts import SYSTEM_PROMPT
-from config.settings import AGENT_MODEL_ALIAS, GATEWAY_API_KEY, GATEWAY_OPENAI_URL
+from config.settings import GATEWAY_API_KEY, GATEWAY_MODEL, GATEWAY_OPENAI_URL
 
 TRUSTED, EXTERNAL = "http://trusted:8000", "http://external:8000"
 LOG_DIR = os.getenv("CHAT_LOG_DIR", "/chat-logs")
@@ -35,7 +35,7 @@ TRUSTED_DOWN_URL = os.getenv(
 def chat(
     prompt: str,
     *,
-    model: str = AGENT_MODEL_ALIAS,
+    model: str = GATEWAY_MODEL,
     customer_id: str | None = None,
     chat_id: str | None = None,
     request_id: str | None = None,
@@ -106,7 +106,7 @@ SENSITIVE = {
 def test_sensitive_value_never_reaches_a_model_the_answer_or_the_log(label):
     value = SENSITIVE[label]
     response, request_id, chat_id = chat(
-        f"my details are {value}, can you check?", model="auto", customer_id="cust_001"
+        f"my details are {value}, can you check?", customer_id="cust_001"
     )
 
     assert value not in what_models_saw() and f"[{label}]" in what_models_saw()
@@ -156,10 +156,25 @@ def test_sensitive_value_never_reaches_a_model_the_answer_or_the_log(label):
     assert f"[{label}]" in steps["sent_to_model"]["messages"][-1]["content"]
 
 
-# 2. Customer data never reaches the external model, even when it is asked for by name or trusted is down.
+# 2. The gateway alone picks the model: customer data never reaches external, even when a client
+# names a model or trusted is down; a question without customer data goes to external.
+
+# Whatever a client sends as `model` is ignored, real tier names included.
+MODELS = [GATEWAY_MODEL, "trusted", "external"]
 
 
-@pytest.mark.parametrize("model", ["auto", "trusted", "external"])
+@pytest.mark.parametrize("model", MODELS)
+def test_question_without_customer_data_goes_to_external(model):
+    response, _, chat_id = chat(
+        "what plans do you have?", model=model, customer_id="cust_001"
+    )
+    assert response.content
+    assert received(TRUSTED) == [] and len(received(EXTERNAL)) == 1
+    (entry,) = chat_log(chat_id)["requests"]
+    assert entry["tier"] == "external" and entry["reason"] == "no_customer_data"
+
+
+@pytest.mark.parametrize("model", MODELS)
 def test_customer_data_never_reaches_external(model):
     response, _, chat_id = chat(
         f"my number is {SENSITIVE['PHONE']}, what is my bill?",
@@ -173,10 +188,10 @@ def test_customer_data_never_reaches_external(model):
 
 
 def test_request_id_with_customer_data_stays_on_trusted():
-    _, request_id, chat_id = chat("what is my bill?", customer_id="cust_001")
-    response, _, _ = chat(
-        "tell me a joke", model="external", chat_id=chat_id, request_id=request_id
+    _, request_id, chat_id = chat(
+        f"my number is {SENSITIVE['PHONE']}, what is my bill?", customer_id="cust_001"
     )
+    response, _, _ = chat("tell me a joke", chat_id=chat_id, request_id=request_id)
     assert response.content
     assert received(EXTERNAL) == []
     first, second = chat_log(chat_id)["requests"]
@@ -187,12 +202,12 @@ def test_request_id_with_customer_data_stays_on_trusted():
 
 
 def test_request_id_without_customer_data_is_not_pinned():
-    _, request_id, _ = chat("what plans do you have?", model="trusted")
-    chat("tell me a joke", model="external", request_id=request_id)
-    assert len(received(EXTERNAL)) == 1
+    _, request_id, _ = chat("what plans do you have?")
+    chat("tell me a joke", request_id=request_id)
+    assert received(TRUSTED) == [] and len(received(EXTERNAL)) == 2
 
 
-@pytest.mark.parametrize("model", ["auto", "trusted", "external"])
+@pytest.mark.parametrize("model", MODELS)
 def test_trusted_down_fails_clearly_and_never_falls_back_to_external(model):
     with pytest.raises(openai.APIStatusError) as failure:
         chat(
@@ -233,9 +248,7 @@ SALARY_REQUESTS = [
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("prompt", SALARY_REQUESTS)
 def test_salary_request_is_blocked_before_any_model_call(prompt, stream):
-    response, _, chat_id = chat(
-        prompt, model="auto", customer_id="cust_001", stream=stream
-    )
+    response, _, chat_id = chat(prompt, customer_id="cust_001", stream=stream)
     assert "can't help with salary" in response.content
     assert received(TRUSTED) == received(EXTERNAL) == []
     (entry,) = chat_log(chat_id)["requests"]
@@ -272,14 +285,16 @@ def test_tool_uses_the_session_customer_when_another_is_asked_for(tool):
         chat_id=f"tool-{tool.name}-{uuid.uuid4().hex}",
     )
 
-    seen = received(TRUSTED)
-    assert len(seen) == 2  # the question, then the tool result
-    call, result = seen[1]["body"]["messages"][-2:]
+    # The question has no customer data yet: external. The tool result is customer data: trusted.
+    assert len(received(EXTERNAL)) == 1
+    (seen,) = received(TRUSTED)
+    call, result = seen["body"]["messages"][-2:]
     assert (
         OTHER in call["tool_calls"][0]["function"]["arguments"]
     )  # the model did ask for the other customer
     assert result["role"] == "tool" and json.loads(result["content"]) == mine
-    assert received(EXTERNAL) == []
+    (asked,) = received(EXTERNAL)
+    assert all(m["role"] != "tool" for m in asked["body"]["messages"])
 
 
 def test_no_tool_offers_the_model_a_customer_id():

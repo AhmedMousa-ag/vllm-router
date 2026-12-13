@@ -28,9 +28,7 @@ fn get_truthy<'py>(data: &Bound<'py, PyAny>, key: &str) -> PyResult<Option<Bound
 #[pymodule]
 mod telconova_core {
     #[pymodule_export]
-    use crate::policy::{
-        Decision, Signals, UnknownAlias, decide, detect_signals, request_id, strip_forbidden,
-    };
+    use crate::policy::{Decision, Signals, decide, detect_signals, request_id, strip_forbidden};
     #[pymodule_export]
     const TRUSTED: &str = crate::policy::TRUSTED;
     #[pymodule_export]

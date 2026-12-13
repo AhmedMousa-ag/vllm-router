@@ -4,8 +4,8 @@ One hook does both, so the order is fixed: guardrails (guardrails.py), then
 routing. The rules of both are in Rust (router/core). Responses are masked again on their way out.
 
 Registered in config.yaml under litellm_settings.callbacks. It runs after auth
-and before the model call; it rewrites data["model"] from the client's alias
-to a tier ("trusted" / "external"), which are the model_list names in
+and before the model call; it overwrites data["model"], whatever the client sent,
+with a tier ("trusted" / "external"), which are the model_list names in
 config.yaml. Each tier has exactly one deployment and no fallbacks, so a
 request routed to trusted can only ever reach the trusted vLLM.
 """
@@ -49,7 +49,6 @@ class RoutingHook(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         client = _client(user_api_key_dict)
         rid = core.request_id(data) or None  # the client's own ID; never made up here
-        requested = str(data.get("model", ""))
         # 1. Log the request exactly as the client sent it.
         ops.receive(data, client, call_type)
         # This request ID already sent to trusted for customer data? Then skip detection below.
@@ -60,12 +59,10 @@ class RoutingHook(CustomLogger):
         stripped = ops.strip_params(data)
         # 4. Guardrails on the input: block (200 refusal) or flag.
         await ops.screen_input(data, client, rid)
-        # 5. Find routing signals (cached: customer context); a parsing bug counts as customer context.
-        signals = (
-            core.Signals(customer_context=True) if pinned else ops.detect_signals(data)
-        )
-        # 6. Pick the tier from alias + signals; unknown alias is a 400. Pin trusted for this request ID.
-        decision = await ops.decide(data, client, rid, requested, signals)
+        # 5. Find routing signals; a pinned request ID or a parsing bug counts as customer data.
+        signals = core.Signals(pinned=True) if pinned else ops.detect_signals(data)
+        # 6. Pick the tier from the signals alone. Pin trusted for this request ID.
+        decision = core.decide(signals)
         await ops.pin_to_trusted(cache, rid, decision)
         # 7. Point the request at the tier and store the route in metadata.
         ops.apply_route(data, decision, client, rid)
@@ -131,9 +128,7 @@ class RoutingHook(CustomLogger):
         self, request_data, original_exception, user_api_key_dict, traceback_str=None
     ):
         route = ((request_data or {}).get("metadata") or {}).get(_META_KEY)
-        if (
-            not route
-        ):  # rejected before routing (auth / unknown alias): keep original error
+        if not route:  # rejected before routing (auth / call type): keep original error
             return
         status = getattr(original_exception, "status_code", None) or 500
         chatlog.step(

@@ -1,6 +1,6 @@
 # LiteLLM gateway (router/): the single entry point to the models.
 # Clients call http://litellm-gateway.router-telconova.svc.cluster.local:4000/v1
-# with a model alias (auto / trusted / external) and their own API key.
+# with their own API key; the gateway picks the model (any `model` sent is ignored).
 # trusted = vllm-qwen3, external = vllm-smollm2 (see router/config.yaml).
 apiVersion: apps/v1
 kind: Deployment
