@@ -28,7 +28,7 @@
                 <mxCell id="ui" parent="1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1a1a1a;fontSize=12;" value="&lt;b&gt;Chat UI&lt;/b&gt; (Streamlit)&lt;br&gt;pick a demo customer, chat" vertex="1">
                     <mxGeometry height="70" width="200" x="225" y="155" as="geometry"/>
                 </mxCell>
-                <mxCell id="agent" parent="1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1a1a1a;fontSize=12;" value="&lt;b&gt;LangGraph agent&lt;/b&gt;&lt;br&gt;adds x-customer-id, x-request-id&lt;br&gt;and the client API key" vertex="1">
+                <mxCell id="agent" parent="1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1a1a1a;fontSize=12;" value="&lt;b&gt;LangGraph agent&lt;/b&gt;&lt;br&gt;adds x-request-id&lt;br&gt;and the client API key" vertex="1">
                     <mxGeometry height="90" width="200" x="225" y="290" as="geometry"/>
                 </mxCell>
                 <mxCell id="tools" parent="1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1a1a1a;fontSize=12;" value="&lt;b&gt;Mock tools&lt;/b&gt;&lt;br&gt;get_bill, get_balance,&lt;br&gt;get_credit_limit, get_quote&lt;br&gt;&lt;i&gt;customer ID from the session&lt;/i&gt;" vertex="1">
@@ -43,13 +43,13 @@
                 <mxCell id="g3" parent="1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontColor=#1a1a1a;fontSize=12;" value="&lt;b&gt;3. Salary words&lt;/b&gt; (rules)&lt;br&gt;match: refused, no model call" vertex="1">
                     <mxGeometry height="55" width="230" x="565" y="310" as="geometry"/>
                 </mxCell>
-                <mxCell id="g5" parent="1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=12;" value="&lt;b&gt;4. Route&lt;/b&gt;&lt;br&gt;alias + customer data&lt;br&gt;= tier and reason" vertex="1">
+                <mxCell id="g5" parent="1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=12;" value="&lt;b&gt;4. Route&lt;/b&gt;&lt;br&gt;customer data signals&lt;br&gt;= tier and reason&lt;br&gt;(client model ignored)" vertex="1">
                     <mxGeometry height="70" width="230" x="565" y="480" as="geometry"/>
                 </mxCell>
                 <mxCell id="g6" parent="1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontColor=#1a1a1a;fontSize=12;" value="&lt;b&gt;5. Check the answer&lt;/b&gt;&lt;br&gt;mask phones, IBANs, cards" vertex="1">
                     <mxGeometry height="60" width="230" x="565" y="615" as="geometry"/>
                 </mxCell>
-                <mxCell id="rules" parent="1" style="text;html=1;whiteSpace=wrap;fontColor=#1a1a1a;fontSize=12;align=left;verticalAlign=middle;verticalAlign=top;spacing=6;strokeColor=#999999;dashed=1;fillColor=#ffffff;" value="&lt;b&gt;Routing rules&lt;/b&gt;&lt;br&gt;• Customer data (customer ID, tool results or a masked value): internal model only&lt;br&gt;• No customer data: may go to the external model&lt;br&gt;• Internal model down: 503 error, never sent to the external model" vertex="1">
+                <mxCell id="rules" parent="1" style="text;html=1;whiteSpace=wrap;fontColor=#1a1a1a;fontSize=12;align=left;verticalAlign=middle;verticalAlign=top;spacing=6;strokeColor=#999999;dashed=1;fillColor=#ffffff;" value="&lt;b&gt;Routing rules&lt;/b&gt;&lt;br&gt;• Customer data (tool results, a masked value, or earlier in the same request): internal model only&lt;br&gt;• No customer data: may go to the external model&lt;br&gt;• Internal model down: 503 error, never sent to the external model" vertex="1">
                     <mxGeometry height="115" width="280" x="960" y="155" as="geometry"/>
                 </mxCell>
                 <mxCell id="otH7FopCUdvzxC8lUOX7-2" parent="1" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=12;" value="&lt;b&gt;Internal model&lt;/b&gt; (trusted)&lt;br&gt;Qwen3-1.7B on vLLM :8001&lt;br&gt;&lt;br&gt;answers customers" vertex="1">
