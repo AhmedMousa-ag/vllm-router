@@ -45,7 +45,7 @@ def _output_recorder(data: dict, client: str):
 
 
 class RoutingHook(CustomLogger):
-
+    # TODO Optimize by only checking the last user message.
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         client = _client(user_api_key_dict)
         rid = core.request_id(data) or None  # the client's own ID; never made up here
@@ -87,6 +87,7 @@ class RoutingHook(CustomLogger):
         await _log_chat(data, self._rid(data), "answered", answer=_answer(response))
         return response
 
+    # Output: check model responses for the same three patterns before they reach the user.
     async def async_post_call_streaming_iterator_hook(
         self, user_api_key_dict, response, request_data
     ):
