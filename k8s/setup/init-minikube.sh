@@ -10,9 +10,9 @@ ROUTER_DIR="$ROOT_DIR/router"
 # Quantized checkpoints from vllm/quantize.sh, served by the vLLM pods.
 MODELS_DIR="$ROOT_DIR/vllm/models"
 DRIVER="docker"
-# Give minikube all host CPUs, RAM and GPUs.
-CPUS="max"
-MEMORY="max"
+# Fixed minikube size: 8 CPUs, 14 GB RAM, all GPUs.
+CPUS=8
+MEMORY="14g"
 GPUS="all"
 DISK="50g"
 

@@ -39,7 +39,7 @@ helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheu
   --set grafana.service.type=NodePort \
   --set grafana.service.nodePort=30300 \
   --set grafana.persistence.enabled=true \
-  --wait=legacy --timeout 30m
+  --wait=legacy --timeout 40m
 # --wait=legacy: the grafana image is ~1.4GB and can take longer than the
 # Deployment's 10m progress deadline to pull; Helm 4's default waiter aborts on
 # that "Failed" condition even though the pod recovers once the pull finishes.

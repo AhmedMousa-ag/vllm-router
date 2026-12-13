@@ -49,7 +49,7 @@ helm upgrade --install gpu-operator nvidia/gpu-operator \
   --set dcgmExporter.enabled=false \
   --set devicePlugin.config.name=time-slicing-config \
   --set devicePlugin.config.default=any \
-  --wait=legacy --timeout 10m
+  --wait=legacy --timeout 30m
 
 # Helm 4's default (kstatus) waiter can't read ClusterPolicy's status and
 # times out even when it's healthy, so wait on its own state field instead.
