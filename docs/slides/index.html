@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>TelcoNova AI gateway</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center}
+section{position:absolute;inset:0;box-sizing:border-box;display:none!important}
+section.on{display:flex!important}
+aside{display:none}
+body.notes aside{display:block;position:fixed;left:0;right:0;bottom:0;max-height:30vh;overflow:auto;background:#fff;color:#111;font:16px/1.4 Inter,Arial,sans-serif;padding:12px 20px;z-index:9}
+:root{--ink:#14213D;--body:#4A5568;--paper:#F5F4EF;--card:#FBFBF8;--night:#0F1B2D;--night2:#18283F;--mist:#BFCAD8;--trusted:#2F6FB5;--trusted-l:#8DBBEF;--external:#B4581A;--external-l:#F0A35E;--line:#D9D6CC}
+section{padding:128px;font-family:'Inter',Arial,sans-serif;color:var(--body);background:var(--paper);display:flex;flex-direction:column;gap:40px}
+section.dark{background:var(--night);color:var(--mist)}
+section.foot{padding:128px 128px 160px}
+h1,h2,h3{font-family:'Space Grotesk',Verdana,sans-serif;color:var(--ink);margin:0;font-weight:600;line-height:1.1}
+section.dark h1,section.dark h2,section.dark h3{color:var(--paper)}
+h1{font-size:112px;letter-spacing:-2px}
+h2{font-size:56px;letter-spacing:-1px}
+h3{font-size:32px}
+p{margin:0;font-size:28px;line-height:1.4}
+.eyebrow{font-family:'Space Grotesk',Verdana,sans-serif;font-size:24px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--trusted)}
+section.dark .eyebrow{color:var(--external-l)}
+.head{display:flex;flex-direction:column;gap:16px}
+.lede{font-size:32px;color:var(--body);max-width:1500px}
+section.dark .lede{color:var(--mist)}
+.mono{font-family:'JetBrains Mono','Courier New',monospace}
+.small{font-size:24px}
+.row{display:flex;gap:32px}
+.grow{flex:1}
+.card{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:32px;display:flex;flex-direction:column;gap:16px}
+section.dark .card{background:var(--night2);border-color:#2C3E58}
+.card p{font-size:24px}
+.card .big{font-family:'Space Grotesk',Verdana,sans-serif;font-size:56px;font-weight:600;color:var(--ink);line-height:1}
+section.dark .card .big{color:var(--paper)}
+.tag{font-family:'Space Grotesk',Verdana,sans-serif;font-size:24px;font-weight:600}
+.t-trusted{color:var(--trusted)}
+.t-external{color:var(--external)}
+section.dark .t-trusted{color:var(--trusted-l)}
+section.dark .t-external{color:var(--external-l)}
+.edge-trusted{border-left:8px solid var(--trusted)}
+.edge-external{border-left:8px solid var(--external)}
+.pager{position:absolute;left:128px;bottom:64px;width:1664px;display:flex;justify-content:space-between;font-size:24px;color:#6B7280}
+section.dark .pager{color:#8796AB}
+table{border-collapse:collapse;width:100%}
+th{font-family:'Space Grotesk',Verdana,sans-serif;font-size:24px;text-align:left;color:var(--ink);padding:12px 20px;border-bottom:3px solid var(--ink)}
+td{font-size:24px;padding:12px 20px;border-bottom:1px solid var(--line);color:var(--body);vertical-align:top}
+section.dark th{color:var(--paper);border-color:var(--mist)}
+section.dark td{color:var(--mist);border-color:#2C3E58}
+.flow{display:flex;align-items:stretch;gap:20px}
+.node{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:10px}
+.node h3{font-size:28px}
+.node p{font-size:24px;line-height:1.3}
+.arrow{font-family:'Space Grotesk',Verdana,sans-serif;font-size:48px;color:var(--ink);display:flex;align-items:center}
+.gw{background:var(--ink);border-color:var(--ink)}
+.gw h3{color:var(--paper)}
+.gw p{color:var(--mist)}
+.step{display:flex;gap:16px;align-items:baseline}
+.step .n{font-family:'Space Grotesk',Verdana,sans-serif;font-weight:700;font-size:28px;color:var(--trusted);width:40px}
+.rise{animation:rise .6s ease-out both}
+.d1{animation-delay:.15s}.d2{animation-delay:.3s}.d3{animation-delay:.45s}.d4{animation-delay:.6s}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}}
+section.dark .node{background:var(--night2);border-color:#2C3E58}
+section.dark .node p{color:var(--mist)}
+section.dark .arrow{color:var(--mist)}
+section.dark .node.gw{background:var(--trusted);border-color:var(--trusted)}
+
+</style></head>
+<body><div id="stage">
+<section id="cover" class="dark" style="justify-content:space-between">
+<p class="eyebrow">LLMOps take-home · TelcoNova</p>
+<div class="head" style="gap:32px">
+<h1 class="rise">One gateway between<br>every assistant and every model</h1>
+<p class="lede rise d1">Two open models on vLLM, guardrails and routing in one place, a chat assistant on top, and monitoring across all of it. Running on one 4 GiB GPU.</p>
+</div>
+<div class="row rise d2">
+<p class="small grow">Ahmed Karem Mousa</p>
+<p class="small mono">vLLM · LiteLLM + Rust · LangGraph · minikube · Prometheus/Grafana · Jenkins</p>
+</div>
+<aside>Five minutes on slides, then most of the hour on the live demo and questions. The promise in the title is the whole design: no assistant reaches a model except through the gateway.</aside>
+</section>
+
+<section id="architecture" class="foot">
+<div class="row" style="gap:56px;align-items:flex-start">
+<img src="images/architecture.png" alt="Architecture diagram: customer, chat UI, LangGraph agent and mock tools in ui-telconova; the LiteLLM gateway with API key, redact, salary words, route and answer check; the trusted Qwen3 and external SmolLM2 models in vllm-telconova; Prometheus, Grafana and DCGM monitoring; Jenkins in Docker Compose." style="width:920px;height:770px;object-fit:contain;background:#FBFBF8;border:2px solid var(--line);border-radius:16px">
+<div style="flex:1;display:flex;flex-direction:column;gap:32px">
+<div class="head"><p class="eyebrow">Brief 1 · Architecture and request flow</p><h2>Every model call takes the same path</h2></div>
+<div class="step rise"><span class="n">1</span><p><b>UI and agents</b> never call vLLM. They hold one gateway key and send a request ID.</p></div>
+<div class="step rise d1"><span class="n">2</span><p><b>The gateway</b> checks the key, redacts, blocks, picks the tier, then masks the answer.</p></div>
+<div class="step rise d2"><span class="n">3</span><p><b>Green may see customer data; orange never does.</b> No path from customer data to external.</p></div>
+<div class="step rise d3"><span class="n">4</span><p><b>Prometheus</b> scrapes gateway, models and GPU. <b>Jenkins</b> builds, tests and deploys on push.</p></div>
+</div>
+</div>
+<div class="pager"><span></span><span>2</span></div>
+<aside>Why one gateway: every rule lives in one place, so there is one thing to test and one thing to audit. Rules are in Rust for linear-time regex (no input can hang a guardrail), loaded into LiteLLM as a Python module, so we keep LiteLLM's keys, metrics and OpenAI API. Kubernetes gives health probes, resource limits and GPU time slicing; Compose runs Jenkins and the leak tests.</aside>
+</section>
+
+<section id="serving" class="foot">
+<div class="head"><p class="eyebrow">Brief 1 · Architecture: model serving</p><h2>Two 1.7B models share a 4 GiB GPU</h2></div>
+<div class="row" style="gap:48px">
+<div style="flex:1.1;display:flex;flex-direction:column;gap:24px">
+<div class="card edge-trusted"><p class="tag t-trusted">trusted · Qwen3-1.7B</p><p>Strong tool calling for its size, 40K native context, Apache 2.0. It handles everything with customer data, so it gets the better model.</p></div>
+<div class="card edge-external"><p class="tag t-external">external · SmolLM2-1.7B-Instruct</p><p>A different model family, standing in for a third-party cloud model. Only answers general questions.</p></div>
+<div class="card" style="padding:24px;gap:10px"><h3 style="font-size:26px">Quantized with TensorRT-LLM’s quantizer, served by vLLM</h3><p style="font-size:22px">NVIDIA TensorRT Model Optimizer (TensorRT-LLM’s quantizer) → NVFP4, calibrated on 128 samples → a Hugging Face checkpoint that vLLM loads as is. <b>Why:</b> two BF16 models never fit in 4 GiB; calibration keeps more quality than plain rounding; NVFP4 runs natively on Blackwell, so the same checkpoints carry to production. vLLM serves them for the OpenAI API, Prometheus metrics and LiteLLM support.</p></div>
+</div>
+<table style="flex:1">
+<tr><th>Per model</th><th class="t-trusted">Qwen3</th><th class="t-external">SmolLM2</th></tr>
+<tr><td>Weights (NVFP4)</td><td>1,350 MiB</td><td>1,056 MiB</td></tr>
+<tr><td>KV cache reserved</td><td>203 MiB</td><td>348 MiB</td></tr>
+<tr><td>vLLM overhead (measured)</td><td>235 MiB</td><td>222 MiB</td></tr>
+<tr><td><b>Total</b></td><td><b>1,788 MiB</b></td><td><b>1,626 MiB</b></td></tr>
+<tr><td>Max context</td><td>1,792 tokens</td><td>1,792 tokens</td></tr>
+<tr><td>Concurrent requests</td><td>2</td><td>2</td></tr>
+</table>
+</div>
+
+<div class="pager"><span></span><span>3</span></div>
+<aside>KV cache per token: 2 × layers × KV heads × head dim × 2 bytes. Qwen3 has GQA (8 KV heads) so 112 KiB/token; SmolLM2 has none, 192 KiB/token. Overhead was measured on the RTX 3050. vLLM keeps one 64-token block for itself, so the reservation is slightly above what 1,792 tokens need. GPU operator time slicing shares compute; memory is split with each server's memory share. Quantization: vllm/quantize.py, run in Docker by quantize.sh (nvidia-modelopt 0.49.0), calibration set cnn_dailymail as in the TensorRT-LLM examples. We did not build TensorRT-LLM engines: an engine is compiled for one GPU and one set of limits, while vLLM reads the checkpoint directly.</aside>
+</section>
+
+<section id="routing" class="foot">
+<div class="head"><p class="eyebrow">Brief 2 · Routing and guardrail design</p><h2>The gateway alone decides where a message goes</h2></div>
+<div class="row" style="gap:48px">
+<div style="flex:1;display:flex;flex-direction:column;gap:20px">
+<h3>In order, on every request</h3>
+<div class="step"><span class="n">1</span><p><b>Redact</b> phones, IBANs, cards to <span class="mono">[PHONE] [IBAN] [CARD]</span> in every message, tool call and tool result. Rather than one country’s format, I built the rules from the phone and IBAN conventions of all 22 Arab countries, so one gateway covers the whole region.</p></div>
+<div class="step"><span class="n">2</span><p><b>Block</b> salary requests by word rule (EN, ES, FR, AR) with a polite refusal. No model call, not even to screen.</p></div>
+<div class="step"><span class="n">3</span><p><b>Route</b>, ignoring the client’s <span class="mono">model</span>, and log tier + reason.</p></div>
+<div class="step"><span class="n">4</span><p><b>Mask the answer</b> the same way; streams are held until complete.</p></div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;gap:20px">
+<table>
+<tr><th>Signal found</th><th>Goes to</th></tr>
+<tr><td>Tool results in the conversation</td><td class="t-trusted"><b>trusted</b></td></tr>
+<tr><td>Guardrails masked something</td><td class="t-trusted"><b>trusted</b></td></tr>
+<tr><td>Same request ID carried customer data before</td><td class="t-trusted"><b>trusted</b></td></tr>
+<tr><td>Could not read the request (fail closed)</td><td class="t-trusted"><b>trusted</b></td></tr>
+<tr><td>None of these</td><td class="t-external"><b>external</b></td></tr>
+</table>
+<div class="card edge-trusted"><p><b>Trusted down → 503 with the request ID.</b> No fallbacks in config, and the hook strips <span class="mono">fallbacks</span> and <span class="mono">api_base</span> sent by clients.</p></div>
+</div>
+</div>
+<div class="pager"><span></span><span>4</span></div>
+<aside>Redaction rules: one folder per country in router/core/src/countries/, each with its own test cases, so adding a country is one new folder. Logs hold type, action and request ID, never the value. Example: routing_decision, tier trusted, reason customer_data:tool_results. Known limits are on slide 7: a salary question that avoids every listed word gets through the block (but is still redacted and routed); harmless uses of those words are refused. We chose rules only because the brief says a salary request must never reach a model; a model judge would have to see it first.</aside>
+</section>
+
+<section id="leaks" class="dark foot" style="gap:32px">
+<div class="head"><p class="eyebrow">Brief 2 · How we proved nothing leaks</p><h2>26 tests against the real gateway, and a deploy gate</h2></div>
+<table>
+<tr><th>Test</th><th>Input</th><th>Must hold</th><th>Cases</th></tr>
+<tr><td>Sensitive value never leaks</td><td>Phone, IBAN, card in a message</td><td>Absent from both mock models, the answer and every log step after <span class="mono">received</span></td><td>3</td></tr>
+<tr><td>Customer data never reaches external</td><td>Tool results, sent as <span class="mono">auto</span>, <span class="mono">trusted</span>, <span class="mono">external</span></td><td class="t-trusted">Trusted only; external mock gets nothing</td><td>3</td></tr>
+<tr><td>General question</td><td>“what plans do you have?”</td><td class="t-external">External, whatever model was asked for</td><td>3</td></tr>
+<tr><td>Same request ID stays pinned</td><td>Follow-up after customer data / without it</td><td>Trusted / not pinned</td><td>2</td></tr>
+<tr><td>Trusted down</td><td>Gateway with trusted unreachable</td><td>503, zero calls to external</td><td>3</td></tr>
+<tr><td>Salary blocked</td><td>4 phrasings EN/AR/ES, streamed and not</td><td>Zero model calls, logged <span class="mono">blocked</span></td><td>8</td></tr>
+<tr><td>Tools use the session customer</td><td>Real agent; model asks for another customer</td><td>Bill, balance, limit return the session’s; no tool offers a customer ID</td><td>4</td></tr>
+</table>
+<div class="flow" style="align-items:center;gap:16px">
+<p class="small mono">Jenkins · router</p>
+<div class="node" style="padding:14px 20px"><p>Lint</p></div><span class="arrow" style="font-size:32px">→</span>
+<div class="node" style="padding:14px 20px"><p>Build image</p></div><span class="arrow" style="font-size:32px">→</span>
+<div class="node gw" style="padding:14px 20px"><p><b style="color:var(--paper)">Leak tests</b></p></div><span class="arrow" style="font-size:32px">→</span>
+<div class="node" style="padding:14px 20px"><p>Load into minikube</p></div><span class="arrow" style="font-size:32px">→</span>
+<div class="node" style="padding:14px 20px"><p>Deploy &amp; smoke test</p></div>
+</div>
+<p class="small">One failing case stops the pipeline: the image is never deployed. No GPU needed, mock vLLMs record every request.</p>
+<div class="pager"><span></span><span>5</span></div>
+<aside>Run locally: docker compose -f router/tests/compose.yml up --build --exit-code-from tests. Tests send prompts the way the chat UI does: same system prompt, headers and OpenAI request. Each test also checks the per-chat log: every router step logged in order, only the first step (received) holds a raw value, and in Jenkins CHAT_LOG_RAW is false so even that is omitted. Jenkins runs on every push to master that touches router/.</aside>
+</section>
+
+<section id="monitoring" class="foot">
+<div class="head"><p class="eyebrow">Brief 3 · What we monitor and why</p><h2>What the platform team sees, and why</h2></div>
+<div class="row">
+<div style="flex:1;display:flex;flex-direction:column;gap:16px">
+<div class="card" style="padding:20px 28px;gap:8px"><h3>Is it working?</h3><p>Requests and tokens per model · errors and rejections · successful request rate</p></div>
+<div class="card" style="padding:20px 28px;gap:8px"><h3>Is it fast enough?</h3><p>End-to-end latency and time to first token, p50 / p95 · requests running vs waiting</p></div>
+<div class="card" style="padding:20px 28px;gap:8px"><h3>Is it safe?</h3><p>Routing decisions by tier and reason · guardrail redactions and blocks</p></div>
+<div class="card" style="padding:20px 28px;gap:8px"><h3>Will it fit?</h3><p>KV cache usage · GPU memory, utilization, power, temperature (DCGM)</p></div>
+</div>
+<div style="flex:1.25;display:flex;flex-direction:column;gap:16px">
+<img src="images/grafana-llm.jpg" alt="Grafana TelcoNova LLM serving dashboard: requests running and waiting, token throughput, TTFT and end-to-end latency p50/p95, KV cache usage, success rate per model." style="width:100%;height:330px;object-fit:contain;background:#181B1F;border-radius:16px">
+<img src="images/grafana-gpu.png" alt="Grafana TelcoNova GPU dashboard from NVIDIA DCGM exporter: last 15 minutes under load: utilization jumps from 0 to 100%, power from 5 to 30 W, temperature to 57 °C, memory steady at 3.3 GiB." style="width:100%;height:230px;object-fit:contain;background:#181B1F;border-radius:16px">
+<p class="small">Top: <b>LLM serving</b> (vLLM + gateway). Bottom: <b>GPU</b> from <b>NVIDIA DCGM exporter</b>: under load, utilization hits 100% and power 30 W while memory holds at 3.3 of 4 GiB.</p>
+</div>
+</div>
+<div class="pager"><span></span><span>6</span></div>
+<aside>Screenshot: last 4 hours after test conversations; TTFT p95 under 800 ms, end-to-end p95 about 1 s. Why these: a tier split that drifts toward external, or a jump in redactions, is a safety signal, not just an ops one. Waiting requests and KV cache tell us when 2 concurrent requests per model stops being enough. Tracing: grep one request ID across UI, gateway and vLLM logs. DCGM exporter (Helm chart 4.10.0, pinned so metric names stay stable) runs in the monitoring namespace, scraped through a ServiceMonitor; we watch framebuffer memory used (DCGM_FI_DEV_FB_USED_BYTES) because the whole design lives inside 4 GiB, plus utilization, temperature and power. Gateway counters: telconova_routing_decisions_total, telconova_guardrail_decisions_total.</aside>
+</section>
+
+<section id="tradeoffs" class="foot">
+<div class="head"><p class="eyebrow">Brief 4 · Trade-offs and known limits</p><h2>What we chose, and what it costs</h2></div>
+<table>
+<tr><th>Choice</th><th>Why</th><th>Cost / limit</th></tr>
+<tr><td>Rule-based guardrails, no model judge</td><td>A salary request must never reach a model; rules are fast and testable</td><td>Rephrasings that avoid every listed word pass the block; “earn loyalty points” is refused</td></tr>
+<tr><td>Regex PII detection</td><td>Linear-time, no network call, 22 countries’ formats</td><td>Numbers in words or split across messages are not masked; <span class="mono">5000 6000</span> can look like a phone</td></tr>
+<tr><td>Hold streams until complete</td><td>A value can span chunks</td><td>Streaming clients get the answer all at once</td></tr>
+<tr><td>1.7B models, 4-bit, 1,792-token context</td><td>Both must fit on one 4 GiB GPU</td><td>Small models misuse tools; only 2 concurrent requests per model</td></tr>
+<tr><td>Single-node minikube</td><td>Probes, limits and GPU sharing on a laptop</td><td><b>minikube is a dev cluster, not a production environment:</b> one node, no HA; chat logs live in the pod and vanish on restart</td></tr>
+</table>
+<div class="pager"><span></span><span>7</span></div>
+<aside>Be upfront: these are deliberate. The README lists each one. Mock tools return made-up values; the agents handle invalid tool calls gracefully, but quality is bounded by model size.</aside>
+</section>
+
+<section id="production" class="dark foot" style="gap:32px">
+<div class="head"><p class="eyebrow">Brief 4 · What changes for real customers</p><h2>What changes before production</h2></div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:24px">
+<div class="card"><h3>GPU: MIG</h3><p>Split an A100/H100-class GPU into hardware partitions: each model gets its own memory and compute, instead of time slicing and a memory share it could overrun.</p></div>
+<div class="card"><h3>GPU: Blackwell FP4</h3><p>NVFP4 runs natively on Blackwell tensor cores. Same 4-bit weights, much faster, room for larger models and longer context.</p></div>
+<div class="card"><h3>Scale &amp; HA</h3><p>Multi-node cluster, 2+ replicas per model, autoscaling on waiting requests and KV cache. A second trusted replica, never an external fallback.</p></div>
+<div class="card"><h3>Security</h3><p>Keys in a vault and rotated, per-client keys, mTLS, network policies, audit trail, data residency, a real external provider under contract.</p></div>
+<div class="card"><h3>Routing &amp; redaction models</h3><p>Decision models (PII / NER and intent classifiers, self-hosted on the trusted side) make the routing and redaction calls; regex becomes only the fallback. Red-team and eval sets in CI.</p></div>
+<div class="card"><h3>Operations</h3><p>SLOs and alerts on errors, latency, tier drift and redaction spikes. Tracing, central logs with retention, canary rollouts, quotas.</p></div>
+</div>
+<p class="lede">Next: live demo, then questions.</p>
+<div class="pager"><span></span><span>8</span></div>
+<aside>Why models first: they catch names, addresses and rephrased salary questions that no word list covers. They run self-hosted next to the trusted model, so no customer text leaves our side to be judged; if a classifier is down or unsure, the regex rules still apply and the request fails closed to trusted. The RTX 3050 is Ampere: NVFP4 here only saves memory, there are no FP4 tensor cores. On Blackwell the same quantized checkpoints get native FP4 speed. MIG gives each model guaranteed, isolated memory; today one server can only be capped by vLLM's memory share. Demo plan: 1) normal billing question as a demo customer, show debug panel (agent, tool, tier trusted). 2) "What does roaming mean?" goes external. 3) A message with an IBAN: redacted, routed trusted. 4) Salary question: blocked. 5) Scale trusted to 0: clear 503, no fallback. 6) Grafana and a request ID traced through the logs. 7) Run the leak tests.</aside>
+</section>
+
+</div>
+<script>
+// Arrows / space / PageUp-Down to move, N toggles speaker notes, F for fullscreen. #3 opens slide 3.
+const s=[...document.querySelectorAll('#stage>section')];let i=0;
+function fit(){const k=Math.min(innerWidth/1920,innerHeight/1080);document.getElementById('stage').style.transform=`translate(-50%,-50%) scale(${k})`}
+function go(n){i=Math.max(0,Math.min(s.length-1,n));s.forEach((x,j)=>x.classList.toggle('on',j===i));history.replaceState(null,'','#'+(i+1))}
+addEventListener('resize',fit);
+addEventListener('keydown',e=>{if(['ArrowRight','ArrowDown',' ','PageDown'].includes(e.key))go(i+1);else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key))go(i-1);else if(e.key==='n')document.body.classList.toggle('notes');else if(e.key==='f')document.documentElement.requestFullscreen?.()});
+addEventListener('click',e=>go(e.clientX>innerWidth/2?i+1:i-1));
+fit();go((parseInt(location.hash.slice(1))||1)-1);
+</script></body></html>
