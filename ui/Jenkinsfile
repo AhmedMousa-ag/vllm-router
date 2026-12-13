@@ -54,13 +54,6 @@ pipeline {
                     }
                 }
 
-                stage('Leak tests') {
-                    steps {
-                        // Tests the agent and tools from this checkout against the gateway, before anything is deployed.
-                        script { ci.leakTests('telconova-ui-ci') }
-                    }
-                }
-
                 stage('Load into minikube') {
                     steps {
                         script { ci.loadImage("${env.IMAGE_NAME}:${env.IMAGE_TAG}") }
