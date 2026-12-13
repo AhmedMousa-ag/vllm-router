@@ -20,7 +20,9 @@ TRACE_KEY = "telconova_trace"
 
 # --- requests ---
 # The endpoints whose input and output the guardrails understand. Others are refused.
-CALL_TYPES = frozenset({"completion", "acompletion", "text_completion", "atext_completion"})
+CALL_TYPES = frozenset(
+    {"completion", "acompletion", "text_completion", "atext_completion"}
+)
 CHAT_ID_HEADER = "x-chat-id"
 # Client headers copied into the chat log's "received" step.
 ECHOED_HEADERS = ("x-request-id", "x-chat-id", "x-customer-id", "user-agent")

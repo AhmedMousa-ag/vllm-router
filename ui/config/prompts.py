@@ -2,6 +2,8 @@
 
 from langchain_core.prompts import ChatPromptTemplate
 
+# from langchain_core.messages import SystemMessage, HumanMessage
+
 SYSTEM_PROMPT = (
     "You are TelcoNova's customer assistant. Use the available tools to answer "
     "questions about the customer's bill, balance, plan prices and credit limit. "

@@ -5,6 +5,7 @@ quantization config, so no --quantization flag is needed).
 
 Usage: python quantize.py MODEL_ID OUT_DIR [--qformat nvfp4|fp8]
 """
+
 import argparse
 import os
 
@@ -29,25 +30,43 @@ def main():
     p.add_argument("model_id")
     p.add_argument("out_dir")
     p.add_argument("--qformat", choices=QFORMATS, default="nvfp4")
-    p.add_argument("--calib-size", type=int, default=int(os.getenv("CALIB_SIZE", 128)))
-    p.add_argument("--calib-len", type=int, default=int(os.getenv("CALIB_LEN", 512)))
-    p.add_argument("--device", default=os.getenv("DEVICE", "cuda" if torch.cuda.is_available() else "cpu"))
+    p.add_argument(
+        "--calib-size", type=int, default=int(os.getenv("CALIB_SIZE", "128"))
+    )
+    p.add_argument("--calib-len", type=int, default=int(os.getenv("CALIB_LEN", "512")))
+    p.add_argument(
+        "--device",
+        default=os.getenv("DEVICE", "cuda" if torch.cuda.is_available() else "cpu"),
+    )
     a = p.parse_args()
 
     # Load from a local snapshot (in HF_HOME, so reruns don't re-download) so the
     # export can also copy the non-model files (tokenizer, chat template, ...).
     src = snapshot_download(
         a.model_id,
-        allow_patterns=["*.json", "*.safetensors", "*.jinja", "*.txt", "*.model", "*.py"],
+        allow_patterns=[
+            "*.json",
+            "*.safetensors",
+            "*.jinja",
+            "*.txt",
+            "*.model",
+            "*.py",
+        ],
     )
     tok = AutoTokenizer.from_pretrained(src)
-    model = AutoModelForCausalLM.from_pretrained(src, torch_dtype=torch.bfloat16).to(a.device).eval()
+    model = (
+        AutoModelForCausalLM.from_pretrained(src, torch_dtype=torch.bfloat16)
+        .to(a.device)
+        .eval()
+    )
 
     texts = calib_texts(a.calib_size)
 
     def forward_loop(m):
         for i, text in enumerate(texts, 1):
-            ids = tok(text, return_tensors="pt", truncation=True, max_length=a.calib_len).input_ids
+            ids = tok(
+                text, return_tensors="pt", truncation=True, max_length=a.calib_len
+            ).input_ids
             m(ids.to(a.device))
             if i % 16 == 0:
                 print(f"   calibrated {i}/{len(texts)}", flush=True)

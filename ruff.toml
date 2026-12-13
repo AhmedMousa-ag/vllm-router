@@ -1,0 +1,14 @@
+# Mirrors the VS Code setup: Black formatter, --line-length=88.
+line-length = 88
+target-version = "py312"
+extend-exclude = [".venv"]
+
+[lint]
+extend-select = ["I", "RUF", "PLW"]
+
+[format]
+# Black-compatible defaults, stated explicitly.
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"

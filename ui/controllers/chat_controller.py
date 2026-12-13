@@ -3,7 +3,6 @@
 import uuid
 
 import streamlit as st
-
 from models.chat_model import ChatModel, GatewayError
 from models.customer import DEMO_CUSTOMERS, Customer
 from models.message import Message
@@ -13,7 +12,9 @@ class ChatController:
     def __init__(self, model: ChatModel | None = None):
         self.model = model or ChatModel()
         st.session_state.setdefault("histories", {})
-        st.session_state.setdefault("chat_ids", {})  # one per conversation, new after clear()
+        st.session_state.setdefault(
+            "chat_ids", {}
+        )  # one per conversation, new after clear()
 
     @property
     def customers(self) -> list[Customer]:

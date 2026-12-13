@@ -48,4 +48,6 @@ start_http_server(METRICS_PORT)
 
 
 def log_event(event: str, **fields) -> None:
-    _logger.info(json.dumps({"ts": round(time.time(), 3), "event": event, **fields}, default=str))
+    _logger.info(
+        json.dumps({"ts": round(time.time(), 3), "event": event, **fields}, default=str)
+    )

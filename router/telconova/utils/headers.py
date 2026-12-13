@@ -9,7 +9,9 @@ from contextvars import ContextVar
 
 from litellm.proxy.proxy_server import app
 
-_headers: ContextVar[dict[str, str] | None] = ContextVar("telconova_headers", default=None)
+_headers: ContextVar[dict[str, str] | None] = ContextVar(
+    "telconova_headers", default=None
+)
 
 
 def set_headers(headers: dict[str, str]) -> None:
@@ -25,7 +27,9 @@ class _HeadersMiddleware:
         if scope["type"] != "http":
             return await self.inner(scope, receive, send)
         headers: dict[str, str] = {}
-        _headers.set(headers)  # one dict per request; tasks started for it share the dict
+        _headers.set(
+            headers
+        )  # one dict per request; tasks started for it share the dict
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start" and headers:

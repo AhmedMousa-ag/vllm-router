@@ -21,8 +21,10 @@ import os
 import re
 import time
 
-from telconova.configs.settings import CHAT_ID_HEADER, TRACE_KEY as _TRACE_KEY
-from telconova.configs.settings import CHAT_LOG_DIR as LOG_DIR, CHAT_LOG_RAW as RAW
+from telconova.configs.settings import CHAT_ID_HEADER
+from telconova.configs.settings import CHAT_LOG_DIR as LOG_DIR
+from telconova.configs.settings import CHAT_LOG_RAW as RAW
+from telconova.configs.settings import TRACE_KEY as _TRACE_KEY
 from telconova.utils.obs import log_event
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -39,7 +41,11 @@ def chat_id(data: dict, request_id: str | None) -> str:
 
 def path_for(chat: str) -> str:
     """The client picks the ID, so anything that is not a plain name is hashed: no ../ or slashes."""
-    name = chat if _SAFE_ID.fullmatch(chat) else "sha256-" + hashlib.sha256(chat.encode()).hexdigest()
+    name = (
+        chat
+        if _SAFE_ID.fullmatch(chat)
+        else "sha256-" + hashlib.sha256(chat.encode()).hexdigest()
+    )
     return os.path.join(LOG_DIR, f"{name}.json")
 
 
@@ -55,8 +61,16 @@ def raw(value):
 
 def step(data: dict, name: str, **details) -> None:
     """Adds one step to the request's trace, with the milliseconds since the gateway received it."""
-    trace = data.setdefault("metadata", {}).setdefault(_TRACE_KEY, {"start": time.monotonic(), "steps": []})
-    trace["steps"].append({"step": name, "ms": round((time.monotonic() - trace["start"]) * 1000, 1), **details})
+    trace = data.setdefault("metadata", {}).setdefault(
+        _TRACE_KEY, {"start": time.monotonic(), "steps": []}
+    )
+    trace["steps"].append(
+        {
+            "step": name,
+            "ms": round((time.monotonic() - trace["start"]) * 1000, 1),
+            **details,
+        }
+    )
 
 
 def _append(chat: str, entry: dict) -> None:
@@ -74,7 +88,9 @@ def _append(chat: str, entry: dict) -> None:
 
 def recorded(data: dict) -> bool:
     """True once the request is in its chat's file (a streamed refusal also passes the streaming hook)."""
-    return bool((((data or {}).get("metadata") or {}).get(_TRACE_KEY) or {}).get("recorded"))
+    return bool(
+        (((data or {}).get("metadata") or {}).get(_TRACE_KEY) or {}).get("recorded")
+    )
 
 
 async def record(data: dict, request_id: str | None, **fields) -> None:
@@ -82,7 +98,12 @@ async def record(data: dict, request_id: str | None, **fields) -> None:
     trace = ((data or {}).get("metadata") or {}).get(_TRACE_KEY) or {}
     if trace:
         trace["recorded"] = True
-    entry = {"ts": round(time.time(), 3), "request_id": request_id, **fields, "steps": trace.get("steps", [])}
+    entry = {
+        "ts": round(time.time(), 3),
+        "request_id": request_id,
+        **fields,
+        "steps": trace.get("steps", []),
+    }
     try:
         await asyncio.to_thread(_append, chat_id(data, request_id), entry)
     except Exception as e:  # noqa: BLE001

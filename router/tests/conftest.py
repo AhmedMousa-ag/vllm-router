@@ -20,4 +20,7 @@ def pytest_sessionfinish(session, exitstatus):
 
 def pytest_terminal_summary(terminalreporter):
     where = os.getenv("HOST_LOG_DIR") or _REVIEW or _SOURCE
-    terminalreporter.write_line(f"Chat logs for human review: {where}/  (one <chat id>.json per chat)", bold=True)
+    terminalreporter.write_line(
+        f"Chat logs for human review: {where}/  (one <chat id>.json per chat)",
+        bold=True,
+    )

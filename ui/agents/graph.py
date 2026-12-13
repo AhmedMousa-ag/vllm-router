@@ -3,11 +3,6 @@
 import time
 import uuid
 
-from langchain_core.messages import ToolMessage
-from langchain_openai import ChatOpenAI
-from langgraph.prebuilt import create_react_agent
-
-from agents.tools import TOOLS
 from config.logs import log_event
 from config.prompts import CHAT_PROMPT
 from config.settings import (
@@ -17,6 +12,11 @@ from config.settings import (
     LLM_TEMPERATURE,
     REQUEST_TIMEOUT_SECONDS,
 )
+from langchain_core.messages import ToolMessage
+from langchain_openai import ChatOpenAI
+from langgraph.prebuilt import create_react_agent
+
+from agents.tools import TOOLS
 
 
 def _agent(customer_id: str, request_id: str, chat_id: str):
@@ -30,7 +30,11 @@ def _agent(customer_id: str, request_id: str, chat_id: str):
         api_key=GATEWAY_API_KEY or "missing",
         timeout=REQUEST_TIMEOUT_SECONDS,
         temperature=LLM_TEMPERATURE,
-        default_headers={"x-customer-id": customer_id, "x-request-id": request_id, "x-chat-id": chat_id},
+        default_headers={
+            "x-customer-id": customer_id,
+            "x-request-id": request_id,
+            "x-chat-id": chat_id,
+        },
     )
     return create_react_agent(llm, TOOLS)
 
@@ -51,10 +55,17 @@ def run(customer_id: str, message: str, chat_id: str | None = None) -> str:
             },
         )
     except Exception as e:
-        log_event("chat_failed", request_id=request_id, error=type(e).__name__,
-                  latency_ms=round((time.monotonic() - start) * 1000))
+        log_event(
+            "chat_failed",
+            request_id=request_id,
+            error=type(e).__name__,
+            latency_ms=round((time.monotonic() - start) * 1000),
+        )
         raise
-    log_event("chat_finished", request_id=request_id,
-              tools=[m.name for m in state["messages"] if isinstance(m, ToolMessage)],
-              latency_ms=round((time.monotonic() - start) * 1000))
+    log_event(
+        "chat_finished",
+        request_id=request_id,
+        tools=[m.name for m in state["messages"] if isinstance(m, ToolMessage)],
+        latency_ms=round((time.monotonic() - start) * 1000),
+    )
     return state["messages"][-1].content

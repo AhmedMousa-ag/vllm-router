@@ -21,7 +21,9 @@ def _load_keys() -> dict[str, str]:
         if sep and client.strip() and key.strip():
             keys[key.strip()] = client.strip()
     if not keys:
-        raise RuntimeError("GATEWAY_CLIENT_KEYS is empty: set at least one client=key pair")
+        raise RuntimeError(
+            "GATEWAY_CLIENT_KEYS is empty: set at least one client=key pair"
+        )
     return keys
 
 
@@ -41,7 +43,9 @@ async def user_api_key_auth(request: Request, api_key: str) -> UserAPIKeyAuth:
     if client is None:
         REJECTIONS.labels(client="unknown", reason="invalid_api_key").inc()
         log_event("auth_rejected", path=request.url.path, reason="invalid_api_key")
-        raise HTTPException(status_code=401, detail="invalid or missing gateway API key")
+        raise HTTPException(
+            status_code=401, detail="invalid or missing gateway API key"
+        )
     return UserAPIKeyAuth(
         api_key=hashlib.sha256(token.encode()).hexdigest(),
         key_alias=client,
