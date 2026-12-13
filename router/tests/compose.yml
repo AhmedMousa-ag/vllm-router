@@ -22,7 +22,8 @@ services:
     build: ..
     environment: &gw-env
       LITELLM_MASTER_KEY: sk-test-admin-key
-      CHAT_LOG_RAW: "true"   # log the request before redaction too, for human review
+      # Full prompts (before redaction) are logged for human review when run by hand; Jenkins sets false.
+      CHAT_LOG_RAW: ${CHAT_LOG_RAW:-true}
       GATEWAY_CLIENT_KEYS: leak-tests=test-key
       TRUSTED_API_BASE: http://trusted:8000/v1
       TRUSTED_API_KEY: EMPTY
@@ -59,6 +60,7 @@ services:
       GATEWAY_API_KEY: test-key
       GATEWAY_TRUSTED_DOWN_URL: http://gateway-trusted-down:4000/v1
       CHAT_LOG_DIR: /chat-logs
+      CHAT_LOG_RAW: ${CHAT_LOG_RAW:-true}  # what the gateway logs, so the tests check the right thing
       REVIEW_DIR: /review                # conftest.py copies the logs here at the end, for you
       HOST_LOG_DIR: router/tests/logs
       HOST_UID: ${HOST_UID:-1000}        # ...and makes you their owner

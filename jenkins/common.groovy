@@ -20,9 +20,10 @@ void ruff(String path) {
 }
 
 // Leak tests: gateway and UI agent against mock vLLMs (no GPU). Each pipeline passes its own Compose project
-// name, so two pipelines can run them at the same time.
+// name, so two pipelines can run them at the same time. CHAT_LOG_RAW=false: full (unmasked) prompts are
+// logged only when the tests are run by hand from the command line.
 void leakTests(String project) {
-    def compose = "docker compose -p ${project} -f router/tests/compose.yml"
+    def compose = "CHAT_LOG_RAW=false docker compose -p ${project} -f router/tests/compose.yml"
     try {
         sh "${compose} up --build --abort-on-container-exit --exit-code-from tests"
     } finally {

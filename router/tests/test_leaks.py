@@ -25,6 +25,7 @@ from langchain_openai import ChatOpenAI
 
 TRUSTED, EXTERNAL = "http://trusted:8000", "http://external:8000"
 LOG_DIR = os.getenv("CHAT_LOG_DIR", "/chat-logs")
+RAW_LOGGED = os.getenv("CHAT_LOG_RAW", "false").lower() in ("1", "true", "yes")
 TRUSTED_DOWN_URL = os.getenv(
     "GATEWAY_TRUSTED_DOWN_URL", "http://gateway-trusted-down:4000/v1"
 )
@@ -140,8 +141,12 @@ def test_sensitive_value_never_reaches_a_model_the_answer_or_the_log(label):
         assert name in steps, name
     assert [s["ms"] for s in entry["steps"]] == sorted(s["ms"] for s in entry["steps"])
 
-    # Before redaction the log shows the value as the client sent it (CHAT_LOG_RAW=true in compose.yml)...
-    assert value in steps["received"]["body"]["messages"][-1]["content"]
+    # Before redaction the log shows the value as the client sent it, only with CHAT_LOG_RAW=true
+    # (compose.yml run by hand); Jenkins runs with false and the unmasked text is left out...
+    if RAW_LOGGED:
+        assert value in steps["received"]["body"]["messages"][-1]["content"]
+    else:
+        assert value not in json.dumps(steps["received"])
     # ...and in every step after it, only the mask.
     after = json.dumps(entry["steps"][1:])
     assert value not in after

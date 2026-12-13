@@ -110,7 +110,7 @@ Each file lists the chat's requests in order. Each request has a summary (`outco
 | `returned` | the status and answer the client got |
 
 `received` and `model_answered` can hold raw phone numbers, IBANs and card numbers, so their text is only written
-when `CHAT_LOG_RAW=true`; otherwise it reads "omitted". The image sets `CHAT_LOG_RAW=false`; the tests set it to true.
+when `CHAT_LOG_RAW=true`; otherwise it reads "omitted". The image sets `CHAT_LOG_RAW=false`; the tests set it to true when run from the command line, and Jenkins runs them with false.
 Turning it on in production puts customer data on disk. In Kubernetes the folder is inside the pod, so the files are
 lost when it restarts; mount a volume at `/app/logs` to keep them.
 
@@ -176,5 +176,5 @@ unreachable. The tests cover R7:
 - the UI's real LangGraph agent, with a mock model that asks each customer tool for another customer, still gets the
   session customer's data, and no tool offers the model a customer ID.
 
-The gateway runs with `CHAT_LOG_RAW=true`. When the tests end, `tests/conftest.py` copies the chat logs to
+Run by hand, the gateway runs with `CHAT_LOG_RAW=true` (full prompts logged); Jenkins sets `CHAT_LOG_RAW=false`. When the tests end, `tests/conftest.py` copies the chat logs to
 `router/tests/logs/` (owned by `HOST_UID`/`HOST_GID`, default 1000) and prints that path.
