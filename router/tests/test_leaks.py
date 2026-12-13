@@ -17,11 +17,12 @@ import uuid
 import openai
 import pytest
 import requests
+from langchain_core.messages import AIMessage
+from langchain_openai import ChatOpenAI
+
 from agents import graph, tools
 from config.prompts import SYSTEM_PROMPT
 from config.settings import AGENT_MODEL_ALIAS, GATEWAY_API_KEY, GATEWAY_OPENAI_URL
-from langchain_core.messages import AIMessage
-from langchain_openai import ChatOpenAI
 
 TRUSTED, EXTERNAL = "http://trusted:8000", "http://external:8000"
 LOG_DIR = os.getenv("CHAT_LOG_DIR", "/chat-logs")
@@ -29,6 +30,7 @@ RAW_LOGGED = os.getenv("CHAT_LOG_RAW", "false").lower() in ("1", "true", "yes")
 TRUSTED_DOWN_URL = os.getenv(
     "GATEWAY_TRUSTED_DOWN_URL", "http://gateway-trusted-down:4000/v1"
 )
+
 
 def chat(
     prompt: str,

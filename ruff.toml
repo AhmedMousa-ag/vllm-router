@@ -1,6 +1,8 @@
 # Mirrors the VS Code setup: Black formatter, --line-length=88.
 line-length = 88
 target-version = "py312"
+# Each app is its own import root (ui imports `config`, `models`... as top-level packages).
+src = ["ui", "router", "vllm"]
 extend-exclude = [".venv"]
 
 [lint]

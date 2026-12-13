@@ -3,14 +3,15 @@
 import hashlib
 from datetime import date, timedelta
 
+from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import tool
+
 from config.settings import (
     CURRENCY,
     QUOTE_BASE_PRICE,
     QUOTE_PRICE_PER_GB,
     QUOTE_PRICE_PER_INTL_MINUTE,
 )
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
 
 
 def _customer_id(config: RunnableConfig) -> str:

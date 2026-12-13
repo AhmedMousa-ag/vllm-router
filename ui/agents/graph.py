@@ -3,6 +3,11 @@
 import time
 import uuid
 
+from langchain_core.messages import ToolMessage
+from langchain_openai import ChatOpenAI
+from langgraph.prebuilt import create_react_agent
+
+from agents.tools import TOOLS
 from config.logs import log_event
 from config.prompts import CHAT_PROMPT
 from config.settings import (
@@ -12,11 +17,6 @@ from config.settings import (
     LLM_TEMPERATURE,
     REQUEST_TIMEOUT_SECONDS,
 )
-from langchain_core.messages import ToolMessage
-from langchain_openai import ChatOpenAI
-from langgraph.prebuilt import create_react_agent
-
-from agents.tools import TOOLS
 
 
 def _agent(customer_id: str, request_id: str, chat_id: str):
