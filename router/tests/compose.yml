@@ -1,19 +1,6 @@
-# Leak tests without a GPU: the real gateway image in front of two mock vLLMs, and the UI's real agent in front of it.
+# Leak tests without a GPU: the real gateway image in front of two mock vLLMs.
 #   docker compose -f router/tests/compose.yml up --build --abort-on-container-exit --exit-code-from tests
-x-gateway: &gateway
-  build: ..
-  environment: &gw-env
-    LITELLM_MASTER_KEY: sk-test-admin-key
-    GATEWAY_CLIENT_KEYS: leak-tests=test-key
-    TRUSTED_API_BASE: http://trusted:8000/v1
-    TRUSTED_API_KEY: EMPTY
-    EXTERNAL_API_BASE: http://external:8000/v1
-    EXTERNAL_API_KEY: EMPTY
-  healthcheck:
-    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')"]
-    interval: 3s
-    retries: 40
-
+# The gateway's chat logs are copied to router/tests/logs/ on this machine when the tests end, for human review.
 x-mock: &mock
   image: python:3.12-slim
   command: ["python", "/mock/mock_vllm.py"]
@@ -31,18 +18,31 @@ services:
     <<: *mock
     environment: { MOCK_MODEL_NAME: smollm2-1.7b }
 
-  gateway:
-    <<: *gateway
+  gateway: &gateway
+    build: ..
+    environment: &gw-env
+      LITELLM_MASTER_KEY: sk-test-admin-key
+      CHAT_LOG_RAW: "true"   # log the request before redaction too, for human review
+      GATEWAY_CLIENT_KEYS: leak-tests=test-key
+      TRUSTED_API_BASE: http://trusted:8000/v1
+      TRUSTED_API_KEY: EMPTY
+      EXTERNAL_API_BASE: http://external:8000/v1
+      EXTERNAL_API_KEY: EMPTY
+    volumes: ["chat-logs:/app/logs"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')"]
+      interval: 3s
+      retries: 40
     depends_on:
       trusted: { condition: service_healthy }
       external: { condition: service_healthy }
 
-  # Same gateway, but the trusted vLLM is unreachable.
+  # The same gateway with trusted unreachable (host up, port closed: connection refused).
   gateway-trusted-down:
     <<: *gateway
     environment:
       <<: *gw-env
-      TRUSTED_API_BASE: http://trusted:9/v1   # host up, port closed: connection refused
+      TRUSTED_API_BASE: http://trusted:9/v1
     depends_on:
       external: { condition: service_healthy }
 
@@ -52,13 +52,22 @@ services:
       target: tests
       additional_contexts: { ui: ../../ui }
     working_dir: /src
-    volumes: ["..:/src:ro", "../../ui:/ui:ro"]
+    volumes: ["..:/src:ro", "../../ui:/ui:ro", "chat-logs:/chat-logs:ro", "./logs:/review"]
     environment:
-      PYTHONPATH: /src:/opt/telconova:/ui   # this checkout, the compiled telconova_core, the UI's agent
-      GATEWAY_BASE_URL: http://gateway:4000   # for the UI's agent
+      PYTHONPATH: /ui   # the UI's prompts and settings, so requests look like the chat UI's
+      GATEWAY_BASE_URL: http://gateway:4000
       GATEWAY_API_KEY: test-key
+      GATEWAY_TRUSTED_DOWN_URL: http://gateway-trusted-down:4000/v1
+      CHAT_LOG_DIR: /chat-logs
+      REVIEW_DIR: /review                # conftest.py copies the logs here at the end, for you
+      HOST_LOG_DIR: router/tests/logs
+      HOST_UID: ${HOST_UID:-1000}        # ...and makes you their owner
+      HOST_GID: ${HOST_GID:-1000}
       PYTHONDONTWRITEBYTECODE: "1"
-    command: python -m pytest -p no:cacheprovider -q tests/test_policy.py tests/test_guardrails.py tests/test_gateway.py tests/test_session_customer.py
+    command: python -m pytest -p no:cacheprovider -q -rA tests/test_leaks.py
     depends_on:
       gateway: { condition: service_healthy }
       gateway-trusted-down: { condition: service_healthy }
+
+volumes:
+  chat-logs:

@@ -1,5 +1,5 @@
 //! What differs between Arab countries. Each has a folder with its rules (mod.rs) and the
-//! sample messages the tests and the judge evaluation run (cases.json).
+//! sample messages (cases.json; "paraphrases" are known misses of the word rule).
 //!
 //! Only differences live there. Rules that hold everywhere stay in redact.rs (cards,
 //! phones of 9 or more digits) and salary.rs (راتب, salaire, ...).
@@ -10,7 +10,7 @@ pub struct Country {
     /// Local numbers too short for the general phone rule when written in groups.
     pub short_phone: Option<ShortPhone>,
     /// Regex fragments for words that clearly mean salary. Words with a second, harmless
-    /// meaning are left to the judge.
+    /// meaning are not listed: they would refuse harmless messages.
     pub salary_words: &'static [&'static str],
 }
 

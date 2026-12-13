@@ -4,9 +4,9 @@ receives so tests can assert what reached which model.
 GET  /health            -> 200
 POST /v1/chat/completions -> canned answer, request recorded
 GET  /_received         -> recorded requests (JSON list)
-POST /v1/systemone      -> decisions API: "salary" if the text contains "earn", recorded separately
-GET  /_judged           -> recorded decision requests
-DELETE /_received       -> clear both records
+DELETE /_received       -> clear the record
+
+Every POST is recorded, whatever its path, so no model call can go unseen.
 
 A user message "say: <text>" makes the model answer <text> without its "|" characters.
 A user message "call: <tool> <json arguments>" makes the model call that tool with those arguments.
@@ -19,7 +19,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 NAME = os.getenv("MOCK_MODEL_NAME", "mock")
 RECEIVED: list[dict] = []
-JUDGED: list[dict] = []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -36,25 +35,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         if self.path == "/_received":
             return self._send(200, RECEIVED)
-        if self.path == "/_judged":
-            return self._send(200, JUDGED)
         if self.path == "/v1/models":
             return self._send(200, {"object": "list", "data": [{"id": NAME, "object": "model"}]})
         self._send(404, {"error": "not found"})
 
     def do_DELETE(self):
         RECEIVED.clear()
-        JUDGED.clear()
         self._send(200, {"ok": True})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         record = {"headers": {k.lower(): v for k, v in self.headers.items()}, "body": body}
-        if self.path == "/v1/systemone":
-            JUDGED.append(record)
-            p = 0.9 if "earn" in body["state"] else 0.1
-            return self._send(200, {"answers": {
-                k: {"type": "choice", "probabilities": {"someones_salary": p}} for k in body["questions"]}})
         RECEIVED.append(record)
         said = str(body["messages"][-1].get("content") or "")
         answer = said.removeprefix("say: ").replace("|", "") if said.startswith("say: ") else f"answer from {NAME}"

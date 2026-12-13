@@ -8,6 +8,6 @@ pub const COUNTRY: Country = Country {
         prefixes: &["2", "4", "5", "9"],
         formats: &[&[2, 3, 3]],
     }),
-    // Left to the judge: شهرية also means monthly, as in a monthly bill.
+    // Not listed, it would refuse harmless messages: شهرية also means monthly, as in a monthly bill.
     ..Country::NONE
 };

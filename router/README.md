@@ -6,12 +6,13 @@ and loaded into LiteLLM's Python process as a normal module (PyO3):
 | File | Role |
 |---|---|
 | `config.yaml` | Two tiers, one vLLM each: `trusted` = Qwen3-1.7B, `external` = SmolLM2-1.7B. No fallbacks. |
-| `core/` (Rust, module `telconova_core`) | All the rules: redaction, salary words, the judge's question and scoring, alias + signals -> tier and reason. |
+| `core/` (Rust, module `telconova_core`) | All the rules: redaction, salary words, alias + signals -> tier and reason. |
 | `core/src/countries/` | One folder per Arab country: `mod.rs` has what differs there, `cases.json` the sample messages to test. |
-| `telconova/guardrails.py` | Runs the guardrails in order and makes the HTTP call to the judge (decision model). |
+| `telconova/guardrails.py` | Runs the guardrails in order (rules only, no network call). |
 | `telconova/routing.py` | LiteLLM hook: runs the guardrails, then the policy; masks responses; logs every decision, maps a trusted outage to 503. |
 | `telconova/auth.py` | One API key per client (`GATEWAY_CLIENT_KEYS`), no database. |
 | `telconova/obs.py` | JSON logs + Prometheus counters. |
+| `telconova/chatlog.py` | Chat logs: one JSON file per chat, with every step of every request. |
 
 Python keeps what must use LiteLLM's own objects: the hook, auth, metrics and response headers. The module is built for
 Python's stable ABI, so a LiteLLM image with a newer Python needs no code change. `docker build` compiles it; no Rust
@@ -24,34 +25,32 @@ They run inside the routing hook, before any routing decision, in this order:
 
 1. **Redact.** Phone numbers, IBANs and cards become `[PHONE]`, `[IBAN]` and `[CARD]` in every part of the request
    (all messages, tool calls, tool results). The request is also flagged, so it goes to trusted only.
-2. **Block by rule.** A user message with a salary word (salary, payroll, wages, sueldo, راتب, ...) is refused before any model call.
-3. **Block by judge.** Paraphrases such as "what does the CEO earn?" are caught by a decision model, on the masked text.
-4. **Output.** Responses are masked the same way. Streams are held back until complete, because a value can span chunks.
+2. **Block by rule.** A user message asking about pay (salary, payroll, wages, earn, income, compensation, "get paid",
+   "how much does ... make", sueldo, cuánto gana, rémunération, combien gagne, راتب, بيقبض كام, ...) is refused before
+   any model call.
+3. **Output.** Responses are masked the same way. Streams are held back until complete, because a value can span chunks.
 
 A refusal is a normal 200 answer with a polite message and `finish_reason: content_filter`.
+
+**Rules only, no model judge (assumption).** The spec says a salary request "never reaches a model" and that guardrails
+are rule-based. A model judge would catch more rephrasings, but only by sending the message to a model first, so the
+salary block is a word rule only and no message is sent to a model to be screened.
 
 **Countries.** Each of the 22 Arab countries has a folder in `core/src/countries/`:
 
 - `mod.rs`: IBAN length, local phone formats of 7 or 8 digits (`5512 3456` in Qatar), and salary words used only there (مرتب in Egypt).
-- `cases.json`: an IBAN, phones, salary words, paraphrases and harmless messages. The tests and the judge evaluation read it.
+- `cases.json`: an IBAN, phones, salary words, harmless messages, and paraphrases the word rule does not catch (known misses).
 
 Rules that hold everywhere (cards, phones of 9 or more digits, راتب, salaire) are not repeated there. A word with a second,
-harmless meaning is left to the judge, for example معاش (also pension) or شهرية (also monthly). To add a country, create its
+harmless meaning is not listed, because it would refuse harmless messages, for example معاش (also pension) or شهرية (also monthly). To add a country, create its
 folder and add its name to the list in `countries/mod.rs`.
 
-**The judge** is the trusted vLLM we already run (Qwen3-1.7B), through its decisions API `/v1/systemone`. It returns
-probabilities, not text, so there is nothing to parse. It is never SmolLM2: that is the external tier, and the judge reads
-customer messages. A small model favours some answer positions, so the gateway asks with three option orders in one
-request and averages them. If the judge is down or slow, the request counts as flagged: trusted only, never external.
-
-Settings (optional): `GUARDRAIL_JUDGE_THRESHOLD` (0.5), `GUARDRAIL_JUDGE_TIMEOUT` (5 seconds), `GUARDRAIL_JUDGE_MODEL`.
-
 Known limits:
-- A paraphrased salary request does reach the trusted model, as the judge's input. Only requests with a salary word are refused with no model call at all.
-- The rule also refuses harmless uses of those words ("can I pay when my salary arrives?").
+- A salary request that avoids every listed word ("what does the boss take home?", most dialect and Somali rephrasings)
+  is not refused. It is still screened for phone numbers, IBANs and cards, and routed like any other message.
+- The rule also refuses harmless uses of those words ("can I pay when my salary arrives?", "how do I earn loyalty points?").
 - Numbers written as words, split over several messages, or shorter than 8 digits are not masked (except `321 23 45`, the format of Comoros). 8-digit numbers are masked when written together, or grouped as in one of the countries. Other runs of 9 or more digits are masked, even if they are not phone numbers.
 - Two ordinary numbers can look like a short phone (`5000 6000`) and are then masked.
-- The judge misses some dialect paraphrases, and Somali ones. `tests/judge_eval.py` lists them.
 - Streaming clients get the whole answer at once.
 - Only `/v1/chat/completions` and `/v1/completions` are served; other endpoints are refused because their content is not screened.
 
@@ -63,7 +62,7 @@ Clients send `model` = `auto`, `trusted` or `external`. Real model names are rej
 |---|---|
 | `customer_context` | `x-customer-id` request header (the logged-in customer) |
 | `tool_results` | a `tool` message or an assistant `tool_calls` message in the conversation |
-| `guardrail_flagged` | the guardrails masked something, or the judge did not answer |
+| `guardrail_flagged` | the guardrails masked something |
 
 - Customer data → **trusted**, whatever the alias (`external` is overridden, reason `external_denied_customer_data:...`).
 - No customer data: `auto` → external, `trusted` → trusted, `external` → external.
@@ -81,7 +80,35 @@ The client sends `x-request-id` and the gateway forwards it to vLLM as `X-Reques
  "tier": "trusted", "reason": "customer_data:customer_context", "signals": ["customer_context"]}
 ```
 
-Guardrails log `guardrail_decision` (stage, type, action, request ID, never the value). Other events: `routing_rejected`, `auth_rejected`, `model_call_failed`. Logs never contain customer values or prompts (`turn_off_message_logging: true`).
+Guardrails log `guardrail_decision` (stage, type, action, request ID, never the value). Other events: `routing_rejected`, `auth_rejected`, `model_call_failed`. These stdout logs never contain customer values or prompts (`turn_off_message_logging: true`); the chat logs below do hold the masked messages.
+
+### Chat logs
+
+The gateway writes one file per chat to `CHAT_LOG_DIR` (`/app/logs` in the image): `<chat id>.json`. The chat ID is the
+`x-chat-id` header, which the UI sends once per conversation; without it, the request ID names the file. A chat ID that
+is not a plain name (letters, digits, `-`, `_`) is replaced by its SHA-256, so it cannot write outside the folder.
+
+Each file lists the chat's requests in order. Each request has a summary (`outcome`, `status`, `tier`, `reason`,
+`guardrails`) and `steps`, every step the gateway took, with `ms` since the request arrived:
+
+| Step | Holds |
+|---|---|
+| `received` | URL, headers and body exactly as the client sent them, **before redaction** |
+| `params_checked` | parameters removed (fallbacks, `api_base`, ...) |
+| `guardrail` | one per decision: type, action and what decided it (`by: rule`) |
+| `input_screened` | the messages after redaction, and whether the input was flagged |
+| `signals` | what routing found (`customer_context`, `tool_results`, `guardrail_flagged`) |
+| `routed` | requested alias, tier and reason |
+| `sent_to_model` | the messages and parameters sent to the model |
+| `model_answered` | the model's answer **before output masking** |
+| `output_screened` | what output masking replaced |
+| `blocked` / `rejected` / `model_failed` | why the request stopped, when it did |
+| `returned` | the status and answer the client got |
+
+`received` and `model_answered` can hold raw phone numbers, IBANs and card numbers, so their text is only written
+when `CHAT_LOG_RAW=true`; otherwise it reads "omitted". The image sets `CHAT_LOG_RAW=false`; the tests set it to true.
+Turning it on in production puts customer data on disk. In Kubernetes the folder is inside the pod, so the files are
+lost when it restarts; mount a volume at `/app/logs` to keep them.
 
 ### Trace one message
 
@@ -125,32 +152,25 @@ docker run --rm --network host --env-file router/.env telconova-router
 
 ## Tests (no GPU needed)
 
-The real gateway image runs in front of two mock vLLMs that record what they receive. A second gateway has its trusted
-backend down. The UI's real agent and tools run against the gateway too.
+The real gateway image runs in front of two mock vLLMs (`tests/mock_vllm.py`) that record what they receive.
 
 ```bash
 docker compose -f router/tests/compose.yml up --build --abort-on-container-exit --exit-code-from tests
-docker compose -f router/tests/compose.yml down
+docker compose -f router/tests/compose.yml down -v
 ```
 
-What the tests cover:
-- Customer data and tool results reach only trusted.
-- `external` with customer data is forced to trusted.
-- When trusted is down: a 503, and nothing reaches external.
-- Bad keys and real model names are rejected.
-- Clients cannot inject fallbacks or an `api_base`.
-- One request ID links the UI log, the gateway and the model; the gateway never makes one up.
-- `/metrics` needs a key on the public port.
-- Responses never reveal the real model or its URL.
-- Phones, IBANs and cards never reach any model unmasked, and are masked in answers, streamed or not.
-- A salary request is refused with no model call; a paraphrase is refused by the judge.
-- The UI's tools always use the session's customer ID, even when the model calls them with another customer's.
+`tests/test_leaks.py` has one helper, `chat(prompt, model=..., customer_id=..., chat_id=..., **params)`, that sends a
+prompt the way the chat UI does: an OpenAI chat completion with the UI's system prompt, model alias and headers. Any
+other chat-completions parameter the gateway takes (`stream`, `temperature`, `max_tokens`, `tools`, ...) passes through.
+`chat(..., base_url=TRUSTED_DOWN_URL)` sends to a second gateway, `gateway-trusted-down`, whose trusted model is
+unreachable. The tests cover R7:
 
-The mock judge only recognises the word "earn". To measure the real one, with a port-forward to vLLM:
+- a phone number, an IBAN and a card number (one case each) reach no model, answer or log step after `received` unmasked;
+- customer data goes to trusted only, for `auto`, `trusted` and `external`, and with trusted down the gateway answers
+  503 and calls nothing else;
+- a salary request (streamed or not) is refused with no model call (four phrasings, English, Arabic and Spanish), and logged as `blocked`;
+- the UI's real LangGraph agent, with a mock model that asks each customer tool for another customer, still gets the
+  session customer's data, and no tool offers the model a customer ID.
 
-```bash
-kubectl -n vllm-telconova port-forward svc/vllm-qwen3 8001:8001 &
-docker run --rm --network host --entrypoint python -v "$PWD/router:/src:ro" -e PYTHONPATH=/src:/opt/telconova \
-  -e TRUSTED_API_BASE=http://localhost:8001/v1 -e TRUSTED_API_KEY=<vllm api key> \
-  telconova-router /src/tests/judge_eval.py
-```
+The gateway runs with `CHAT_LOG_RAW=true`. When the tests end, `tests/conftest.py` copies the chat logs to
+`router/tests/logs/` (owned by `HOST_UID`/`HOST_GID`, default 1000) and prints that path.

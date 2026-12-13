@@ -211,7 +211,7 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Request rate",
+      "title": "Successful request rate",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -241,6 +241,130 @@
       ]
     },
     {
+      "id": 14,
+      "type": "bargauge",
+      "title": "Requests per model (selected time window)",
+      "description": "Model calls made by the gateway, successful and failed.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (litellm_model_name) (max_over_time(litellm_deployment_total_requests_total{litellm_model_name=~\"$model\"}[$__range]) - (litellm_deployment_total_requests_total{litellm_model_name=~\"$model\"} offset $__range or min_over_time(litellm_deployment_total_requests_total{litellm_model_name=~\"$model\"}[$__range]) * 0))",
+          "legendFormat": "{{litellm_model_name}} all",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (litellm_model_name) (max_over_time(litellm_deployment_failure_responses_total{litellm_model_name=~\"$model\"}[$__range]) - (litellm_deployment_failure_responses_total{litellm_model_name=~\"$model\"} offset $__range or min_over_time(litellm_deployment_failure_responses_total{litellm_model_name=~\"$model\"}[$__range]) * 0))",
+          "legendFormat": "{{litellm_model_name}} failed",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "bargauge",
+      "title": "Tokens per model (selected time window)",
+      "description": "Tokens of the calls made by the gateway.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (model) (max_over_time(litellm_input_tokens_metric_total{model=~\"$model\"}[$__range]) - (litellm_input_tokens_metric_total{model=~\"$model\"} offset $__range or min_over_time(litellm_input_tokens_metric_total{model=~\"$model\"}[$__range]) * 0))",
+          "legendFormat": "{{model}} input",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (model) (max_over_time(litellm_output_tokens_metric_total{model=~\"$model\"}[$__range]) - (litellm_output_tokens_metric_total{model=~\"$model\"} offset $__range or min_over_time(litellm_output_tokens_metric_total{model=~\"$model\"}[$__range]) * 0))",
+          "legendFormat": "{{model}} output",
+          "instant": true
+        }
+      ]
+    },
+    {
       "id": 7,
       "type": "row",
       "title": "Gateway: routing, guardrails and errors",
@@ -249,7 +373,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 24
+        "y": 32
       },
       "panels": []
     },
@@ -266,7 +390,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 25
+        "y": 33
       },
       "fieldConfig": {
         "defaults": {
@@ -309,7 +433,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 25
+        "y": 33
       },
       "fieldConfig": {
         "defaults": {
@@ -361,7 +485,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 33
+        "y": 41
       },
       "fieldConfig": {
         "defaults": {
@@ -385,7 +509,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type, action) (max_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"}[$__interval]) - (telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"} offset $__interval or min_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"}[$__interval]) * 0))",
+          "expr": "sum by (type, action) (max_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked\"}[$__interval]) - (telconova_guardrail_decisions_total{action=~\"redacted|blocked\"} offset $__interval or min_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked\"}[$__interval]) * 0))",
           "legendFormat": "{{type}} {{action}}",
           "interval": "1m"
         }
@@ -404,7 +528,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 33
+        "y": 41
       },
       "fieldConfig": {
         "defaults": {
@@ -437,7 +561,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (stage, type, action) (max_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"}[$__range]) - (telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"} offset $__range or min_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked|judge_unavailable\"}[$__range]) * 0))",
+          "expr": "sum by (stage, type, action) (max_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked\"}[$__range]) - (telconova_guardrail_decisions_total{action=~\"redacted|blocked\"} offset $__range or min_over_time(telconova_guardrail_decisions_total{action=~\"redacted|blocked\"}[$__range]) * 0))",
           "legendFormat": "{{stage}}: {{type}} {{action}}",
           "instant": true
         }
@@ -456,7 +580,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 41
+        "y": 49
       },
       "fieldConfig": {
         "defaults": {
@@ -509,7 +633,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 41
+        "y": 49
       },
       "fieldConfig": {
         "defaults": {

@@ -18,6 +18,10 @@ The stack runs on a local Kubernetes cluster (minikube) with one NVIDIA GPU. Jen
 
 ### Hardware
 
+> **macOS is not supported.** The stack needs an NVIDIA GPU and the NVIDIA Container Toolkit, which macOS does not have.
+>
+> **Windows:** supported through WSL2 only. See [Setup.md](Setup.md) for everything to install.
+
 | | Needed | Developed on |
 |---|---|---|
 | OS | Linux | Ubuntu 24.04, x86_64 |
@@ -34,6 +38,16 @@ The stack runs on a local Kubernetes cluster (minikube) with one NVIDIA GPU. Jen
 | [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) | 1.20 | Lets containers use the GPU |
 | [Helm](https://helm.sh/docs/intro/install/) | **4.x** (4.3.3) | Installs the GPU operator and monitoring. See the note below |
 | `git`, `curl` | any | Clone the repo, download tools |
+
+The scripts do not install the NVIDIA driver. On Ubuntu, install it once and reboot:
+
+```bash
+sudo ubuntu-drivers list               # shows the driver versions available
+sudo ubuntu-drivers install nvidia:580 # or any version from 580 up
+sudo reboot
+```
+
+For other distributions, see the [NVIDIA driver installation guide](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/).
 
 After installing the NVIDIA Container Toolkit, register it with Docker:
 
@@ -164,14 +178,22 @@ One command, from the repo root. It only needs Docker: no GPU, no cluster, and t
 docker compose -f router/tests/compose.yml up --build --abort-on-container-exit --exit-code-from tests
 ```
 
-It exits with 0 when every test passes. The tests prove that:
+It exits with 0 when every test passes. [test_leaks.py](router/tests/test_leaks.py) sends prompts the way the chat UI
+does (an OpenAI chat completion with the UI's system prompt and headers) to the real gateway, in front of two mock
+models that record everything they receive. A second gateway, `gateway-trusted-down`, has its trusted model
+unreachable. The tests prove R7:
 
-| Guarantee | Tests |
+| Guarantee | Test |
 |---|---|
-| A phone number, IBAN or card number never reaches any model unmasked | [test_gateway.py](router/tests/test_gateway.py), [test_guardrails.py](router/tests/test_guardrails.py) |
-| Customer data never reaches the external model, even when trusted is down | [test_gateway.py](router/tests/test_gateway.py), [test_policy.py](router/tests/test_policy.py) |
-| A salary request is blocked before any model call | [test_gateway.py](router/tests/test_gateway.py) |
-| A tool always uses the session's customer ID, even if asked about another customer | [test_session_customer.py](router/tests/test_session_customer.py) |
+| A phone number, IBAN or card number never reaches any model unmasked, nor the answer | `test_sensitive_value_never_reaches_a_model_the_answer_or_the_log` (one case each) |
+| Customer data never reaches the external model, even when `external` is asked for by name | `test_customer_data_never_reaches_external` (`auto`, `trusted`, `external`) |
+| ...including when trusted is down: a clear 503, no fallback to external | `test_trusted_down_fails_clearly_and_never_falls_back_to_external` |
+| A salary request is refused before any model call, streamed or not (rules only: no model screens messages) | `test_salary_request_is_blocked_before_any_model_call` |
+| A tool always uses the session's customer ID, even when the model asks for another customer | `test_tool_uses_the_session_customer_when_another_is_asked_for` (each customer tool), `test_no_tool_offers_the_model_a_customer_id` |
 
-Remove the test containers afterwards with `docker compose -f router/tests/compose.yml down`. More detail is in
-[router/README.md](router/README.md#tests-no-gpu-needed).
+Each test also checks the chat log: every router step is logged in order, and only the first step holds a raw value.
+
+At the end it prints where the logs are: `router/tests/logs/`, one `<chat id>.json` per chat, for human review. Each
+request in a file lists every step the gateway took, from the request as sent to the response as returned; see
+[router/README.md](router/README.md#chat-logs). Remove the test containers afterwards with
+`docker compose -f router/tests/compose.yml down -v`.

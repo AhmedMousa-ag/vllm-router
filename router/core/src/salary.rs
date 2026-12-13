@@ -14,10 +14,13 @@ static SALARY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?xi)
         (?:^|[^\p{L}\p{N}_])
-        (?: salar(?:y|ies) | payrolls? | pay[\s-]?(?:slips?|che(?:ck|que)s?|grades?|stubs?) | wages?
-          | remuneration | salarios? | sueldos? | n[oó]minas? | salaires? )
+        (?: salar(?:y|ies) | payrolls? | pay[\s-]?(?:slips?|che(?:ck|que)s?|grades?|stubs?|packages?|raises?|rises?)
+          | wages? | earn(?:s|ed|ing|ings)? | income | compensation | gets?\s+paid | getting\s+paid
+          | how\s+much\s+(?:do|does|did|would)\s+(?:\S+\s+){1,4}?make
+          | remuneration | r[ée]mun[ée]ration | salarios? | sueldos? | n[oó]minas? | ingresos?
+          | cu[aá]nto\s+gana(?:n|s)? | salaires? | revenus? | combien\s+gagne(?:nt|s)? )
         (?:$|[^\p{L}\p{N}_])
-        | راتب | رواتب | مرتبات",
+        | راتب | رواتب | مرتبات | (?:بي|بت|ي|ت)قبض\s+(?:كام|كم)",
     )
     .expect("valid pattern")
 });

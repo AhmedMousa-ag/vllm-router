@@ -36,7 +36,7 @@ TIER_ERRORS = Counter(
 )
 GUARDRAIL_DECISIONS = Counter(
     "telconova_guardrail_decisions_total",
-    "Guardrail decisions: redactions, blocks and judge results",
+    "Guardrail decisions: redactions and blocks",
     ["client", "stage", "type", "action"],
 )
 

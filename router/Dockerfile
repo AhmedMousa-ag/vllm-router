@@ -19,8 +19,14 @@ FROM ghcr.io/berriai/litellm:v1.113.2
 COPY config.yaml /opt/telconova/config.yaml
 COPY --from=core /out /opt/telconova
 COPY telconova /opt/telconova/telconova
+# One JSON file per chat (telconova/chatlog.py). Mount a volume here to keep them.
+USER root
+RUN mkdir -p /app/logs && chown 65532:65532 /app/logs
+USER 65532
 ENV PYTHONPATH=/opt/telconova \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    CHAT_LOG_DIR=/app/logs \
+    CHAT_LOG_RAW=false
 
 # 4000: API. 4001: metrics without a key, never publish it outside the cluster.
 EXPOSE 4000 4001

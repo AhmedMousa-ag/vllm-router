@@ -5,3 +5,4 @@ vllm/models/
 vllm/.venv-quant/
 router/.env
 router/core/target/
+router/tests/logs/

@@ -4,7 +4,6 @@
 //! or the network stays in the Python package `telconova`, which calls this module.
 
 mod countries;
-mod judge;
 mod policy;
 mod redact;
 mod salary;
@@ -28,8 +27,6 @@ fn get_truthy<'py>(data: &Bound<'py, PyAny>, key: &str) -> PyResult<Option<Bound
 
 #[pymodule]
 mod telconova_core {
-    #[pymodule_export]
-    use crate::judge::{judge_request, judge_score};
     #[pymodule_export]
     use crate::policy::{
         Decision, Signals, UnknownAlias, decide, detect_signals, request_id, strip_forbidden,

@@ -8,8 +8,8 @@ class GatewayError(Exception):
 
 
 class ChatModel:
-    def send(self, customer_id: str, message: str) -> str:
+    def send(self, customer_id: str, message: str, chat_id: str | None = None) -> str:
         try:
-            return graph.run(customer_id, message)
+            return graph.run(customer_id, message, chat_id)
         except Exception as e:  # openai/httpx errors from the gateway
             raise GatewayError(str(e)) from e

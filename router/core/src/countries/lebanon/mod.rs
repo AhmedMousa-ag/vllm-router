@@ -8,6 +8,6 @@ pub const COUNTRY: Country = Country {
         prefixes: &["0", "7", "81"],
         formats: &[&[2, 3, 3], &[2, 6]],
     }),
-    // Left to the judge: معاش also means pension.
+    // Not listed, it would refuse harmless messages: معاش also means pension.
     ..Country::NONE
 };
