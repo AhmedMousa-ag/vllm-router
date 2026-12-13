@@ -5,6 +5,10 @@ set -euo pipefail
 
 NAMESPACE="monitoring"
 VERSION="96.2.1"   # pinned chart version
+# Metrics are kept on a persistent volume, so they survive a Prometheus pod restart.
+PROMETHEUS_DISK="10Gi"
+PROMETHEUS_RETENTION="10d"
+PROMETHEUS_RETENTION_SIZE="8GB"   # below the disk size: the oldest data is dropped first
 GRAFANA_USER="admin"
 GRAFANA_PASSWORD="admin"
 
@@ -23,6 +27,10 @@ helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheu
   ${VERSION:+--version "$VERSION"} \
   --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
   --set prometheus.prometheusSpec.podMonitorSelectorNilUsesHelmValues=false \
+  --set prometheus.prometheusSpec.retention="$PROMETHEUS_RETENTION" \
+  --set prometheus.prometheusSpec.retentionSize="$PROMETHEUS_RETENTION_SIZE" \
+  --set "prometheus.prometheusSpec.storageSpec.volumeClaimTemplate.spec.accessModes[0]=ReadWriteOnce" \
+  --set prometheus.prometheusSpec.storageSpec.volumeClaimTemplate.spec.resources.requests.storage="$PROMETHEUS_DISK" \
   --set prometheus.service.type=NodePort \
   --set prometheus.service.nodePort=30090 \
   --set alertmanager.enabled=false \
