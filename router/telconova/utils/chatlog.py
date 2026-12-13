@@ -21,13 +21,11 @@ import os
 import re
 import time
 
-from telconova.obs import log_event
+from telconova.configs.settings import CHAT_ID_HEADER, TRACE_KEY as _TRACE_KEY
+from telconova.configs.settings import CHAT_LOG_DIR as LOG_DIR, CHAT_LOG_RAW as RAW
+from telconova.utils.obs import log_event
 
-CHAT_ID_HEADER = "x-chat-id"
-LOG_DIR = os.getenv("CHAT_LOG_DIR", "logs")
-RAW = os.getenv("CHAT_LOG_RAW", "false").lower() in ("1", "true", "yes")
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-_TRACE_KEY = "telconova_trace"
 _OMITTED = "omitted: unmasked text, set CHAT_LOG_RAW=true to log it"
 
 

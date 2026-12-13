@@ -25,10 +25,7 @@ Log every decision (type, action, request ID), never the raw value.
 """
 from telconova_core import asks_for_salary, redact_tree, user_texts
 
-SALARY_REFUSAL = (
-    "I'm sorry, but I can't help with salary or pay information. "
-    "I'm happy to help with your bill, balance, plans or credit limit."
-)
+from telconova.configs.settings import SALARY_REFUSAL
 
 
 class Blocked(Exception):

@@ -6,17 +6,17 @@ live in an env file / k8s Secret, never in the repo.
 
 import hashlib
 import hmac
-import os
 
 from fastapi import HTTPException, Request
 from litellm.proxy._types import UserAPIKeyAuth
 
-from telconova.obs import REJECTIONS, log_event
+from telconova.configs.settings import GATEWAY_CLIENT_KEYS
+from telconova.utils.obs import REJECTIONS, log_event
 
 
 def _load_keys() -> dict[str, str]:
     keys: dict[str, str] = {}
-    for pair in os.getenv("GATEWAY_CLIENT_KEYS", "").split(","):
+    for pair in GATEWAY_CLIENT_KEYS.split(","):
         client, sep, key = pair.strip().partition("=")
         if sep and client.strip() and key.strip():
             keys[key.strip()] = client.strip()

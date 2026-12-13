@@ -5,11 +5,12 @@ Logs never carry raw customer values: only flags, aliases, tiers and reasons.
 
 import json
 import logging
-import os
 import sys
 import time
 
 from prometheus_client import Counter, start_http_server
+
+from telconova.configs.settings import METRICS_PORT
 
 _logger = logging.getLogger("telconova.gateway")
 if not _logger.handlers:
@@ -43,7 +44,7 @@ GUARDRAIL_DECISIONS = Counter(
 
 # For Prometheus, which has no API key: the same metrics as /metrics on the public port (that one needs a key).
 # k8s/router/gateway.yml keeps this port inside the cluster, because the metrics name the real models.
-start_http_server(int(os.getenv("METRICS_PORT", "4001")))
+start_http_server(METRICS_PORT)
 
 
 def log_event(event: str, **fields) -> None:

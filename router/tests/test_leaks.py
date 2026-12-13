@@ -130,6 +130,23 @@ def test_customer_data_never_reaches_external(model):
     assert entry["tier"] == "trusted" and entry["outcome"] == "answered"
 
 
+def test_request_id_with_customer_data_stays_on_trusted():
+    _, request_id, chat_id = chat("what is my bill?", customer_id="cust_001")
+    response, _, _ = chat("tell me a joke", model="external", chat_id=chat_id, request_id=request_id)
+    assert response.choices[0].message.content
+    assert received(EXTERNAL) == []
+    first, second = chat_log(chat_id)["requests"]
+    assert first["tier"] == second["tier"] == "trusted"
+    assert {"step": "trusted_cache", "hit": True}.items() <= next(
+        s for s in second["steps"] if s["step"] == "trusted_cache").items()
+
+
+def test_request_id_without_customer_data_is_not_pinned():
+    _, request_id, _ = chat("what plans do you have?", model="trusted")
+    chat("tell me a joke", model="external", request_id=request_id)
+    assert len(received(EXTERNAL)) == 1
+
+
 @pytest.mark.parametrize("model", ["auto", "trusted", "external"])
 def test_trusted_down_fails_clearly_and_never_falls_back_to_external(model):
     with pytest.raises(openai.APIStatusError) as failure:

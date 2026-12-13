@@ -11,8 +11,12 @@ and loaded into LiteLLM's Python process as a normal module (PyO3):
 | `telconova/guardrails.py` | Runs the guardrails in order (rules only, no network call). |
 | `telconova/routing.py` | LiteLLM hook: runs the guardrails, then the policy; masks responses; logs every decision, maps a trusted outage to 503. |
 | `telconova/auth.py` | One API key per client (`GATEWAY_CLIENT_KEYS`), no database. |
-| `telconova/obs.py` | JSON logs + Prometheus counters. |
-| `telconova/chatlog.py` | Chat logs: one JSON file per chat, with every step of every request. |
+| `telconova/pre_calls_ops.py` | The pre-call steps of the routing hook, one function each. |
+| `telconova/configs/settings.py` | Every env var and constant of the gateway. |
+| `telconova/utils/obs.py` | JSON logs + Prometheus counters. |
+| `telconova/utils/chatlog.py` | Chat logs: one JSON file per chat, with every step of every request. |
+| `telconova/utils/headers.py` | Response headers for refused requests. |
+| `telconova/utils/request.py`, `utils/response.py` | Shared request helpers; output masking. |
 
 Python keeps what must use LiteLLM's own objects: the hook, auth, metrics and response headers. The module is built for
 Python's stable ABI, so a LiteLLM image with a newer Python needs no code change. `docker build` compiles it; no Rust

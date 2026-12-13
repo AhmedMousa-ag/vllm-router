@@ -12,41 +12,31 @@ request routed to trusted can only ever reach the trusted vLLM.
 
 import telconova_core as core
 from fastapi import HTTPException
-from litellm.exceptions import ModifyResponseException
 from litellm.integrations.custom_logger import CustomLogger
 
-from telconova import chatlog, guardrails
-from telconova.headers import set_headers
-from telconova.obs import GUARDRAIL_DECISIONS, REJECTIONS, ROUTING_DECISIONS, TIER_ERRORS, log_event
-
-_META_KEY = "telconova_routing"
-_GUARD_KEY = "telconova_guardrails"
-# The endpoints whose input and output the guardrails understand. Others are refused.
-_CALL_TYPES = frozenset({"completion", "acompletion", "text_completion", "atext_completion"})
+from telconova import pre_calls_ops as ops
+from telconova.configs.settings import GUARD_KEY as _GUARD_KEY
+from telconova.configs.settings import META_KEY as _META_KEY
+from telconova.configs.settings import TEXT_FIELDS as _TEXT_FIELDS
+from telconova.utils import chatlog
+from telconova.utils.obs import TIER_ERRORS, log_event
+from telconova.utils.request import client_name as _client
+from telconova.utils.request import log_chat as _log_chat
+from telconova.utils.request import recorder as _recorder
+from telconova.utils.response import answer as _answer
+from telconova.utils.response import mask_attrs as _mask_attrs
+from telconova.utils.response import mask_stream as _mask_stream
+from telconova.utils.response import stream_answer as _stream_answer
 
 
 def _is_unavailable(exc: Exception, status: int) -> bool:
     """The model is down, overloaded or cooled down (as opposed to a bad request)."""
     # A deployment in cooldown after failures surfaces as a 400 "no healthy deployments".
-    return status >= 500 or status in (408, 429) or "no healthy deployments" in str(exc).lower()
-
-
-def _client(user_api_key_dict) -> str:
-    return getattr(user_api_key_dict, "key_alias", None) or "unknown"
-
-
-def _recorder(data: dict, client: str, rid: str, stage: str):
-    """Logs, counts and remembers (for the response header) guardrail decisions."""
-    actions = data.setdefault("metadata", {}).setdefault(_GUARD_KEY, [])
-
-    def record(kind: str, action: str, **details) -> None:
-        actions.append(f"{stage}:{kind}:{action}")
-        GUARDRAIL_DECISIONS.labels(client=client, stage=stage, type=kind, action=action).inc()
-        log_event("guardrail_decision", request_id=rid, client=client, stage=stage,
-                  type=kind, action=action, **details)
-        chatlog.step(data, "guardrail", stage=stage, type=kind, action=action, **details)
-
-    return record
+    return (
+        status >= 500
+        or status in (408, 429)
+        or "no healthy deployments" in str(exc).lower()
+    )
 
 
 def _output_recorder(data: dict, client: str):
@@ -54,164 +44,33 @@ def _output_recorder(data: dict, client: str):
     return _recorder(data, client, route.get("request_id", "unknown"), "output")
 
 
-def _mask_attrs(obj, names: tuple[str, ...], counts: dict) -> None:
-    for name in names:
-        if isinstance(value := getattr(obj, name, None), str):
-            setattr(obj, name, core.redact_tree(value, counts))
-
-
-_TEXT_FIELDS = ("content", "reasoning_content", "text")
-
-#TODO move it to rust side.
-def _mask_stream(chunks: list, counts: dict) -> None:
-    """Masks a complete stream in place. A value can span chunks, so each field is joined
-    first; if something was masked, the whole text moves to the field's first chunk."""
-    parts: dict[tuple, list] = {}
-    for chunk in chunks:
-        for choice in getattr(chunk, "choices", None) or []:
-            delta = getattr(choice, "delta", None)
-            for obj in (choice, delta):
-                for name in _TEXT_FIELDS:
-                    if isinstance(getattr(obj, name, None), str):
-                        parts.setdefault((choice.index, name), []).append((obj, name))
-            for call in getattr(delta, "tool_calls", None) or []:
-                if isinstance(getattr(call.function, "arguments", None), str):
-                    parts.setdefault((choice.index, "tool", call.index), []).append((call.function, "arguments"))
-    for fields in parts.values():
-        text = "".join(getattr(obj, name) for obj, name in fields)
-        masked = core.redact_tree(text, counts)
-        if masked != text:
-            for i, (obj, name) in enumerate(fields):
-                setattr(obj, name, masked if i == 0 else "")
-
-
-def _stream_answer(chunks: list) -> dict:
-    """The assistant message a (masked) stream adds up to."""
-    text, calls = [], {}
-    for chunk in chunks:
-        for choice in getattr(chunk, "choices", None) or []:
-            delta = getattr(choice, "delta", None)
-            if isinstance(getattr(delta, "content", None), str):
-                text.append(delta.content)
-            for call in getattr(delta, "tool_calls", None) or []:
-                entry = calls.setdefault(call.index, {"name": "", "arguments": ""})
-                entry["name"] += getattr(call.function, "name", None) or ""
-                entry["arguments"] += getattr(call.function, "arguments", None) or ""
-    return {"role": "assistant", "content": "".join(text) or None,
-            "tool_calls": [{"type": "function", "function": f} for f in calls.values()] or None}
-
-
-def _answer(response) -> list:
-    return [m.model_dump(exclude_none=True) if hasattr(m, "model_dump") else m
-            for m in (getattr(c, "message", None) for c in getattr(response, "choices", None) or [])]
-
-
-_ECHOED_HEADERS = ("x-request-id", "x-chat-id", "x-customer-id", "user-agent")
-
-
-def _received(data: dict, client: str, call_type: str) -> None:
-    """First step: the request exactly as the client sent it, before the gateway changes anything."""
-    request = data.get("proxy_server_request") or {}
-    headers = {k.lower(): v for k, v in (request.get("headers") or {}).items() if k.lower() in _ECHOED_HEADERS}
-    chatlog.step(data, "received", client=client, call_type=call_type, url=request.get("url"),
-                 headers=chatlog.raw(headers), body=chatlog.raw(_body(request)))
-
-
-# LiteLLM's own bookkeeping, added to the request body: not what the client sent, so kept out of the chat log.
-_UNLOGGED_BODY_KEYS = {"metadata", "requester_metadata", "litellm_metadata"}
-
-
-def _body(request: dict, *drop: str) -> dict:
-    return {k: v for k, v in ((request or {}).get("body") or {}).items() if k not in _UNLOGGED_BODY_KEYS | set(drop)}
-
-
-async def _log_chat(data: dict, rid: str | None, outcome: str, status: int = 200, **returned) -> None:
-    """Last step, then the whole request (summary + steps) goes to the chat's file (chatlog.py)."""
-    data = data or {}
-    if chatlog.recorded(data):
-        return
-    metadata = data.get("metadata") or {}
-    route = metadata.get(_META_KEY) or {}
-    chatlog.step(data, "returned", status=status, **returned)
-    await chatlog.record(data, rid, outcome=outcome, status=status,
-                         **{k: route[k] for k in ("client", "requested", "tier", "reason") if k in route},
-                         guardrails=metadata.get(_GUARD_KEY, []))
-
-
 class RoutingHook(CustomLogger):
+
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         client = _client(user_api_key_dict)
         rid = core.request_id(data) or None  # the client's own ID; never made up here
         requested = str(data.get("model", ""))
-        _received(data, client, call_type)
-
-        if call_type not in _CALL_TYPES:
-            REJECTIONS.labels(client=client, reason="unsupported_endpoint").inc()
-            log_event("routing_rejected", request_id=rid, client=client,
-                      call_type=call_type, reason="unsupported_endpoint")
-            chatlog.step(data, "rejected", reason="unsupported_endpoint")
-            await _log_chat(data, rid, "rejected", status=400, error="unsupported_endpoint")
-            raise HTTPException(status_code=400, detail={
-                "error": "this gateway only serves /v1/chat/completions and /v1/completions",
-                "request_id": rid})
-
-        stripped = core.strip_forbidden(data)
-        chatlog.step(data, "params_checked", removed=stripped)
-
-        try:
-            flagged = await guardrails.screen_request(data, rid, _recorder(data, client, rid, "input"))
-        except guardrails.Blocked as refusal:
-            # Becomes a normal 200 answer (finish_reason content_filter); no model is called.
-            headers = {"x-telconova-guardrails": ",".join(data["metadata"][_GUARD_KEY])}
-            if rid:
-                headers["x-request-id"] = rid.encode("ascii", "ignore").decode()
-            set_headers(headers)
-            chatlog.step(data, "blocked", reason="salary", messages=chatlog.snapshot(data.get("messages")))
-            await _log_chat(data, rid, "blocked", answer=str(refusal))
-            raise ModifyResponseException(message=str(refusal), model="guardrail", request_data=data,
-                                          guardrail_name="salary") from None
-        if flagged:
-            data["metadata"][core.GUARDRAIL_FLAG] = True
-        chatlog.step(data, "input_screened", flagged=bool(flagged), messages=chatlog.snapshot(data.get("messages")))
-
-        try:
-            signals = core.detect_signals(data)
-        except Exception:  # noqa: BLE001 - never let a parsing bug open the external path
-            signals = core.Signals(customer_context=True)
-        chatlog.step(data, "signals", found=signals.names())
-
-        try:
-            decision = core.decide(requested, signals)
-        except core.UnknownAlias as e:
-            REJECTIONS.labels(client=client, reason="unknown_alias").inc()
-            log_event("routing_rejected", request_id=rid, client=client,
-                      requested=requested, reason="unknown_alias")
-            chatlog.step(data, "rejected", reason="unknown_alias", requested=requested)
-            await _log_chat(data, rid, "rejected", status=400, error=str(e))
-            raise HTTPException(status_code=400, detail={"error": str(e), "request_id": rid})
-
-        data["model"] = decision.tier
-        metadata = data.setdefault("metadata", {})
-        metadata[_META_KEY] = {
-            "request_id": rid,
-            "client": client,
-            "requested": decision.requested,
-            "tier": decision.tier,
-            "reason": decision.reason,
-        }
-        metadata["tags"] = [*metadata.get("tags", []), f"tier:{decision.tier}", f"client:{client}"]
-        # Propagate the request ID to vLLM so one ID traces UI -> gateway -> model.
-        if rid:
-            data["extra_headers"] = {**(data.get("extra_headers") or {}), "X-Request-Id": rid}
-
-        ROUTING_DECISIONS.labels(client=client, requested=decision.requested,
-                                 tier=decision.tier, reason=decision.reason).inc()
-        log_event("routing_decision", request_id=rid, client=client, call_type=call_type,
-                  requested=decision.requested, tier=decision.tier, reason=decision.reason,
-                  signals=decision.signals.names(), stripped_params=stripped)
-        chatlog.step(data, "routed", requested=decision.requested, tier=decision.tier, reason=decision.reason)
-        chatlog.step(data, "sent_to_model", tier=decision.tier, messages=chatlog.snapshot(data.get("messages")),
-                     params=_body(data.get("proxy_server_request"), "messages"))
+        # 1. Log the request exactly as the client sent it.
+        ops.receive(data, client, call_type)
+        # This request ID already sent to trusted for customer data? Then skip detection below.
+        pinned = await ops.pinned_to_trusted(cache, data, rid)
+        # 2. Refuse endpoints other than chat/text completions (400).
+        await ops.check_call_type(data, client, rid, call_type)
+        # 3. Remove parameters clients may not set.
+        stripped = ops.strip_params(data)
+        # 4. Guardrails on the input: block (200 refusal) or flag.
+        await ops.screen_input(data, client, rid)
+        # 5. Find routing signals (cached: customer context); a parsing bug counts as customer context.
+        signals = (
+            core.Signals(customer_context=True) if pinned else ops.detect_signals(data)
+        )
+        # 6. Pick the tier from alias + signals; unknown alias is a 400. Pin trusted for this request ID.
+        decision = await ops.decide(data, client, rid, requested, signals)
+        await ops.pin_to_trusted(cache, rid, decision)
+        # 7. Point the request at the tier and store the route in metadata.
+        ops.apply_route(data, decision, client, rid)
+        # 8. Record metrics, logs and chat-log steps for the decision.
+        ops.record_route(data, decision, client, rid, call_type, stripped)
         return data
 
     async def async_post_call_success_hook(self, data, user_api_key_dict, response):
@@ -228,23 +87,37 @@ class RoutingHook(CustomLogger):
         await _log_chat(data, self._rid(data), "answered", answer=_answer(response))
         return response
 
-    async def async_post_call_streaming_iterator_hook(self, user_api_key_dict, response, request_data):
+    async def async_post_call_streaming_iterator_hook(
+        self, user_api_key_dict, response, request_data
+    ):
         # Held back until complete: a value is only recognisable once all of it has arrived.
         chunks = [chunk async for chunk in response]
-        chatlog.step(request_data, "model_answered", stream=True, chunks=len(chunks),
-                     answer=chatlog.raw([_stream_answer(chunks)]))
+        chatlog.step(
+            request_data,
+            "model_answered",
+            stream=True,
+            chunks=len(chunks),
+            answer=chatlog.raw([_stream_answer(chunks)]),
+        )
         counts: dict[str, int] = {}
         _mask_stream(chunks, counts)
         self._record_output(request_data, user_api_key_dict, counts)
         chatlog.step(request_data, "output_screened", masked=counts)
-        await _log_chat(request_data, self._rid(request_data), "answered", stream=True,
-                        answer=[_stream_answer(chunks)])
+        await _log_chat(
+            request_data,
+            self._rid(request_data),
+            "answered",
+            stream=True,
+            answer=[_stream_answer(chunks)],
+        )
         for chunk in chunks:
             yield chunk
 
     @staticmethod
     def _rid(data) -> str | None:
-        return (((data or {}).get("metadata") or {}).get(_META_KEY) or {}).get("request_id")
+        return (((data or {}).get("metadata") or {}).get(_META_KEY) or {}).get(
+            "request_id"
+        )
 
     @staticmethod
     def _record_output(data, user_api_key_dict, counts):
@@ -253,34 +126,70 @@ class RoutingHook(CustomLogger):
             for label, n in counts.items():
                 record(label, "redacted", count=n)
 
-    async def async_post_call_failure_hook(self, request_data, original_exception,
-                                           user_api_key_dict, traceback_str=None):
+    async def async_post_call_failure_hook(
+        self, request_data, original_exception, user_api_key_dict, traceback_str=None
+    ):
         route = ((request_data or {}).get("metadata") or {}).get(_META_KEY)
-        if not route:  # rejected before routing (auth / unknown alias): keep original error
+        if (
+            not route
+        ):  # rejected before routing (auth / unknown alias): keep original error
             return
         status = getattr(original_exception, "status_code", None) or 500
-        chatlog.step(request_data, "model_failed", tier=route["tier"], status=status,
-                     error=type(original_exception).__name__)
-        TIER_ERRORS.labels(client=route["client"], tier=route["tier"],
-                           error=type(original_exception).__name__).inc()
-        log_event("model_call_failed", request_id=route["request_id"], client=route["client"],
-                  tier=route["tier"], reason=route["reason"], status=status,
-                  error=type(original_exception).__name__)
-        if route["tier"] == core.TRUSTED and _is_unavailable(original_exception, status):
+        chatlog.step(
+            request_data,
+            "model_failed",
+            tier=route["tier"],
+            status=status,
+            error=type(original_exception).__name__,
+        )
+        TIER_ERRORS.labels(
+            client=route["client"],
+            tier=route["tier"],
+            error=type(original_exception).__name__,
+        ).inc()
+        log_event(
+            "model_call_failed",
+            request_id=route["request_id"],
+            client=route["client"],
+            tier=route["tier"],
+            reason=route["reason"],
+            status=status,
+            error=type(original_exception).__name__,
+        )
+        if route["tier"] == core.TRUSTED and _is_unavailable(
+            original_exception, status
+        ):
             # Clear, explicit error. There is deliberately no fallback to external.
             detail = {
                 "error": "trusted model unavailable; this request may only be served by the "
-                         "trusted tier and was not sent anywhere else. Retry later.",
+                "trusted tier and was not sent anywhere else. Retry later.",
                 "tier": core.TRUSTED,
                 "request_id": route["request_id"],
             }
-            await _log_chat(request_data, route["request_id"], "failed", status=503, error=detail["error"])
+            await _log_chat(
+                request_data,
+                route["request_id"],
+                "failed",
+                status=503,
+                error=detail["error"],
+            )
             raise HTTPException(status_code=503, detail=detail)
-        await _log_chat(request_data, route["request_id"], "failed", status=status,
-                        error=type(original_exception).__name__)
+        await _log_chat(
+            request_data,
+            route["request_id"],
+            "failed",
+            status=status,
+            error=type(original_exception).__name__,
+        )
 
-    async def async_post_call_response_headers_hook(self, data, user_api_key_dict, response,
-                                                    request_headers=None, litellm_call_info=None):
+    async def async_post_call_response_headers_hook(
+        self,
+        data,
+        user_api_key_dict,
+        response,
+        request_headers=None,
+        litellm_call_info=None,
+    ):
         """Runs on success, failure and streaming; these headers override LiteLLM's own."""
         headers = {
             # Clients only ever learn the tier, never the real model or its URL.
@@ -292,10 +201,12 @@ class RoutingHook(CustomLogger):
             headers["x-telconova-guardrails"] = ",".join(actions)
         route = metadata.get(_META_KEY)
         if route:  # for the UI debug panel
-            headers.update({
-                "x-telconova-tier": route["tier"],
-                "x-telconova-route-reason": route["reason"],
-            })
+            headers.update(
+                {
+                    "x-telconova-tier": route["tier"],
+                    "x-telconova-route-reason": route["reason"],
+                }
+            )
             if route["request_id"]:
                 headers["x-request-id"] = route["request_id"]
         return headers
